@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
 import '../services/media_scanner_service.dart';
@@ -109,10 +110,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _playbackController.setAppInBackground(false);
       _scanForMedia();
-    } else if (state == AppLifecycleState.paused &&
-        _playbackController.isPlaying) {
-      _playbackController.showPlaybackNotification();
+    } else if (state == AppLifecycleState.paused) {
+      _playbackController.setAppInBackground(true);
+      if (_playbackController.isPlaying) {
+        _playbackController.showPlaybackNotification();
+      }
     }
     // Audio keeps playing smoothly in background on minimize/screen lock.
   }
@@ -1522,6 +1526,153 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _cleanMessyFilenames() async {
+    final clutter = RegExp(
+      r'(\[?\s*(official\s*(video|audio|music\s*video|lyric\s*video)|hd|4k|128\s*kbps|320\s*kbps|mp3|lyrics?)\s*\]?|\(?\s*(official\s*(video|audio|music\s*video|lyric\s*video)|hd|4k|128\s*kbps|320\s*kbps|mp3|lyrics?)\s*\)?|ytdown\.com|youtube)',
+      caseSensitive: false,
+    );
+    var cleanedCount = 0;
+    final updated = <MediaItem>[];
+    for (final item in _allDetectedMedia) {
+      if (!_importedPaths.contains(item.path)) {
+        updated.add(item);
+        continue;
+      }
+      final nextTitle = item.title
+          .replaceAll(clutter, '')
+          .replaceAll('_', ' ')
+          .replaceAll(RegExp(r'\s{2,}'), ' ')
+          .trim();
+      if (nextTitle.isNotEmpty && nextTitle != item.title) {
+        cleanedCount++;
+        await widget.storage.saveCustomTag(
+          path: item.path,
+          title: nextTitle,
+          artist: item.artist,
+          album: item.album,
+        );
+        updated.add(item.copyWith(title: nextTitle));
+      } else {
+        updated.add(item);
+      }
+    }
+    if (!mounted) return;
+    setState(() => _allDetectedMedia = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          cleanedCount == 0
+              ? 'All imported song titles are already clean!'
+              : 'Cleaned $cleanedCount song title${cleanedCount == 1 ? '' : 's'}',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openBackupRestoreSheet() async {
+    final pasteCtrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.viewInsetsOf(ctx).bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Backup & Restore (.melo)',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Export your playlists, liked songs, custom tags, and stats to JSON, or paste a backup to restore.',
+              style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () async {
+                final jsonStr = await widget.storage.exportBackupJson();
+                await Clipboard.setData(ClipboardData(text: jsonStr));
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Melo backup copied to clipboard!'),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              label: const Text('Copy Backup JSON'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Color(_accentColorValue),
+                foregroundColor: Colors.black,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: pasteCtrl,
+              maxLines: 3,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: 'Paste backup JSON here to restore...',
+                hintStyle: const TextStyle(color: Color(0xFF7A7A7A)),
+                filled: true,
+                fillColor: const Color(0xFF282828),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () async {
+                final ok =
+                    await widget.storage.importBackupJson(pasteCtrl.text.trim());
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                if (ok) {
+                  await _bootstrapLibrary();
+                }
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? 'Backup restored successfully!'
+                            : 'Invalid backup JSON.',
+                      ),
+                    ),
+                  );
+                }
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFF555555)),
+              ),
+              child: const Text('Restore from JSON'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pasteCtrl.dispose();
+  }
+
   void _openMenu() {
     Navigator.of(context).push(
       meloSmoothRoute<void>(
@@ -1539,6 +1690,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onOpenAnalytics: _openAnalyticsPage,
           onOpenDetectedMedia: _openDetectedMediaPage,
           onRescanMedia: _scanForMedia,
+          onOpenBackupRestore: _openBackupRestoreSheet,
+          onCleanFilenames: _cleanMessyFilenames,
           onPlayItem: _playMedia,
           onToggleShowAllInLibrary: (val) async {
             setState(() => _showAllInLibrary = val);
@@ -1620,6 +1773,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   importedMedia: importedItems,
                   playlists: _playlists,
                   likedPaths: _likedPaths,
+                  playCounts: _playCounts,
                   showAllSongs: _showAllInLibrary,
                   onPlayItem: _playMedia,
                   onOpenLikedSongs: _openLikedSongsPage,
@@ -1631,6 +1785,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onCreateAlbum: _createAlbumFlow,
                   onCreateCreator: _createCreatorFlow,
                   onOrganizePlaylists: _openOrganizePlaylistsSheet,
+                  onCleanFilenames: _cleanMessyFilenames,
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
                   onOpenAccount: _goToAccountTab,
                 ),

@@ -19,6 +19,8 @@ class AccountMenuSheet extends StatefulWidget {
     required this.onOpenAnalytics,
     required this.onOpenDetectedMedia,
     required this.onRescanMedia,
+    this.onOpenBackupRestore,
+    this.onCleanFilenames,
     required this.onPlayItem,
     required this.onToggleShowAllInLibrary,
     required this.onLogout,
@@ -33,6 +35,8 @@ class AccountMenuSheet extends StatefulWidget {
   final VoidCallback onOpenAnalytics;
   final VoidCallback onOpenDetectedMedia;
   final Future<void> Function() onRescanMedia;
+  final VoidCallback? onOpenBackupRestore;
+  final VoidCallback? onCleanFilenames;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final ValueChanged<bool> onToggleShowAllInLibrary;
   final VoidCallback onLogout;
@@ -215,6 +219,24 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
               trailingIcon: Icons.refresh_rounded,
               onTap: _openRescanPage,
             ),
+            if (widget.onOpenBackupRestore != null)
+              _MenuRow(
+                label: 'Backup & Restore',
+                trailingIcon: Icons.save_alt_rounded,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  widget.onOpenBackupRestore!();
+                },
+              ),
+            if (widget.onCleanFilenames != null)
+              _MenuRow(
+                label: 'Clean Song Titles',
+                trailingIcon: Icons.cleaning_services_rounded,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  widget.onCleanFilenames!();
+                },
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text(

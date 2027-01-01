@@ -61,6 +61,11 @@ class PlaybackController extends ChangeNotifier {
   bool _hasActiveBackend = false;
   bool _isPreviewOnly = false;
   bool _isSeekingMobile = false;
+  bool _audioOnlyVideo = false;
+  bool _crossfadeEnabled = true;
+  bool _inBackground = false;
+  String _eqPreset = 'Flat';
+  int _bassStrength = 0;
   Duration _duration = Duration.zero;
   double _playbackSpeed = 1.0;
   double _volume = 1.0;
@@ -70,6 +75,42 @@ class PlaybackController extends ChangeNotifier {
   bool _disposed = false;
 
   bool get isPreviewOnly => _isPreviewOnly;
+  bool get isAudioOnlyVideo => _audioOnlyVideo;
+  bool get crossfadeEnabled => _crossfadeEnabled;
+  String get eqPreset => _eqPreset;
+  int get bassStrength => _bassStrength;
+
+  void toggleCrossfade() {
+    _crossfadeEnabled = !_crossfadeEnabled;
+    notifyListeners();
+  }
+
+  /// Pauses the UI position ticker when the app is in background to save battery.
+  void setAppInBackground(bool inBackground) {
+    _inBackground = inBackground;
+    if (inBackground) {
+      _positionTimer?.cancel();
+    } else if (_isPlaying) {
+      _startPositionTicker();
+    }
+  }
+
+  Future<void> setEqualizer({
+    required String preset,
+    required int bassStrength,
+  }) async {
+    _eqPreset = preset;
+    _bassStrength = bassStrength.clamp(0, 1000);
+    notifyListeners();
+    if (enablePlatformAudio && Platform.isAndroid) {
+      try {
+        await _bgAudioChannel.invokeMethod('setEqualizer', {
+          'preset': _eqPreset,
+          'bass': _bassStrength,
+        });
+      } catch (_) {}
+    }
+  }
 
   MediaItem? get currentItem => _currentItem;
   List<MediaItem> get queue => _queue;
@@ -261,11 +302,13 @@ class PlaybackController extends ChangeNotifier {
     MediaItem item, {
     List<MediaItem>? queue,
     bool previewOnly = false,
+    bool audioOnly = false,
   }) async {
     _flushListeningSeconds();
     final gen = ++_playGeneration;
     _currentItem = item;
     _isPreviewOnly = previewOnly;
+    _audioOnlyVideo = audioOnly;
     _hasActiveBackend = false;
     if (queue != null && queue.isNotEmpty) {
       _queue = List<MediaItem>.from(queue);
@@ -296,16 +339,22 @@ class PlaybackController extends ChangeNotifier {
     }
     playbackErrorNotifier.value = null;
 
+    final useAndroidBgAudio = Platform.isAndroid && (item.isAudio || audioOnly);
     await _stopActiveBackend(
-      stopAndroidService: !(Platform.isAndroid && item.isAudio),
+      stopAndroidService: !useAndroidBgAudio,
       waitForDispose: false,
     );
     if (_disposed || gen != _playGeneration) return;
 
     if (Platform.isLinux) {
-      await _startLinuxPlayback(item, startAt: Duration.zero, gen: gen);
+      await _startLinuxPlayback(
+        item,
+        startAt: Duration.zero,
+        gen: gen,
+        skipVideoFrames: audioOnly,
+      );
       unawaited(_probeDurationLinux(item.path, gen: gen));
-    } else if (Platform.isAndroid && item.isAudio) {
+    } else if (useAndroidBgAudio) {
       _hasActiveBackend = true;
       await _bgAudioChannel.invokeMethod('play', {
         'path': item.path,
@@ -313,6 +362,11 @@ class PlaybackController extends ChangeNotifier {
         'artist': item.artist,
         'loop': _repeatMode == MeloRepeatMode.one,
       });
+      if (_eqPreset != 'Flat' || _bassStrength > 0) {
+        unawaited(
+          setEqualizer(preset: _eqPreset, bassStrength: _bassStrength),
+        );
+      }
       _startPositionTicker();
     } else if (Platform.isAndroid || Platform.isIOS) {
       if (item.extension.toLowerCase() == 'gif') {
@@ -370,6 +424,7 @@ class PlaybackController extends ChangeNotifier {
     MediaItem item, {
     required Duration startAt,
     required int gen,
+    bool skipVideoFrames = false,
   }) async {
     try {
       final ssArgs = startAt > Duration.zero
@@ -443,7 +498,7 @@ class PlaybackController extends ChangeNotifier {
         _startPositionTicker();
       }
 
-      if (item.isVideo) {
+      if (item.isVideo && !skipVideoFrames) {
         unawaited(
           _startLinuxVideoFrames(
             item.path,
@@ -581,7 +636,9 @@ class PlaybackController extends ChangeNotifier {
 
   void _startPositionTicker() {
     _positionTimer?.cancel();
-    final isAndroidAudio = Platform.isAndroid && (_currentItem?.isAudio ?? false);
+    if (_inBackground) return;
+    final isAndroidAudio = Platform.isAndroid &&
+        ((_currentItem?.isAudio ?? false) || _audioOnlyVideo);
     _positionTimer = Timer.periodic(
       Duration(milliseconds: isAndroidAudio ? 500 : 250),
       (_) async {
@@ -659,7 +716,8 @@ class PlaybackController extends ChangeNotifier {
           _positionTimer?.cancel();
         } catch (_) {}
       }
-    } else if (Platform.isAndroid && (_currentItem?.isAudio ?? false)) {
+    } else if (Platform.isAndroid &&
+        ((_currentItem?.isAudio ?? false) || _audioOnlyVideo)) {
       await _bgAudioChannel.invokeMethod('toggle');
     } else if (_mobileController != null) {
       try {

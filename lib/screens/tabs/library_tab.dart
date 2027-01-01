@@ -15,6 +15,7 @@ class LibraryTab extends StatefulWidget {
     required this.importedMedia,
     required this.playlists,
     required this.likedPaths,
+    this.playCounts = const {},
     required this.showAllSongs,
     required this.onPlayItem,
     required this.onOpenLikedSongs,
@@ -26,6 +27,7 @@ class LibraryTab extends StatefulWidget {
     this.onCreateAlbum,
     this.onCreateCreator,
     this.onOrganizePlaylists,
+    this.onCleanFilenames,
     required this.onAddToPlaylist,
     required this.onOpenAccount,
   });
@@ -35,6 +37,7 @@ class LibraryTab extends StatefulWidget {
   final List<MediaItem> importedMedia;
   final List<MediaPlaylist> playlists;
   final Set<String> likedPaths;
+  final Map<String, int> playCounts;
   final bool showAllSongs;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final VoidCallback onOpenLikedSongs;
@@ -46,6 +49,7 @@ class LibraryTab extends StatefulWidget {
   final VoidCallback? onCreateAlbum;
   final VoidCallback? onCreateCreator;
   final VoidCallback? onOrganizePlaylists;
+  final VoidCallback? onCleanFilenames;
   final void Function(MediaItem item) onAddToPlaylist;
   final VoidCallback onOpenAccount;
 
@@ -176,6 +180,31 @@ class _LibraryTabState extends State<LibraryTab> {
                     widget.onCreateCreator!();
                   },
                 ),
+              if (widget.onCleanFilenames != null)
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFF282828),
+                    child: Icon(
+                      Icons.cleaning_services_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
+                  title: const Text(
+                    'Clean Song Titles',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Strip clutter like YTDown, [HD], or underscores',
+                    style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12.5),
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    widget.onCleanFilenames!();
+                  },
+                ),
             ],
           ),
         ),
@@ -280,6 +309,28 @@ class _LibraryTabState extends State<LibraryTab> {
     );
   }
 
+  Map<String, List<MediaItem>> _smartMixes() {
+    final source =
+        widget.importedMedia.isNotEmpty ? widget.importedMedia : widget.allMedia;
+    final recent = List<MediaItem>.from(source)
+      ..sort((a, b) => b.modifiedMs.compareTo(a.modifiedMs));
+    final mostPlayed = source
+        .where((m) => (widget.playCounts[m.path] ?? 0) > 0)
+        .toList()
+      ..sort(
+        (a, b) =>
+            (widget.playCounts[b.path] ?? 0).compareTo(widget.playCounts[a.path] ?? 0),
+      );
+    final forgotten = source
+        .where((m) => (widget.playCounts[m.path] ?? 0) == 0)
+        .toList();
+    return {
+      'Recently Added': recent.take(25).toList(),
+      'Most Played': mostPlayed.take(25).toList(),
+      'Forgotten Favorites': forgotten.take(25).toList(),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final likedItems = widget.importedMedia
@@ -287,6 +338,7 @@ class _LibraryTabState extends State<LibraryTab> {
         .toList();
 
     final Map<String, List<MediaItem>>? grouped = switch (_groupMode) {
+      'Smart Mixes' => _smartMixes(),
       'Artists' => _groupBy((e) => e.artist),
       'Albums' => _groupBy((e) => e.album),
       'Folders' => _groupBy((e) => e.folder),
@@ -347,7 +399,8 @@ class _LibraryTabState extends State<LibraryTab> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Row(
-                children: ['Playlists', 'Artists', 'Albums', 'Folders'].map((tab) {
+                children: ['Playlists', 'Smart Mixes', 'Artists', 'Albums', 'Folders']
+                    .map((tab) {
                   final selected = _groupMode == tab;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -390,6 +443,7 @@ class _LibraryTabState extends State<LibraryTab> {
                   itemBuilder: (_, index) {
                     final entry = groupEntries[index];
                     final icon = switch (_groupMode) {
+                      'Smart Mixes' => Icons.auto_awesome_rounded,
                       'Artists' => Icons.person_rounded,
                       'Albums' => Icons.album_rounded,
                       _ => Icons.folder_rounded,

@@ -1,6 +1,7 @@
 package com.example.melo
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -93,6 +94,12 @@ class MainActivity : FlutterActivity() {
                     MeloPlaybackService.instance?.stopPlayback()
                     result.success(null)
                 }
+                "setEqualizer" -> {
+                    val preset = call.argument<String>("preset") ?: "Flat"
+                    val bass = call.argument<Int>("bass") ?: 0
+                    MeloPlaybackService.instance?.applyEqualizer(preset, bass)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -125,6 +132,16 @@ class MainActivity : FlutterActivity() {
                         val lp = window.attributes
                         lp.screenBrightness = b
                         window.attributes = lp
+                        result.success(null)
+                    }
+                    "enterPip" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                enterPictureInPictureMode(
+                                    PictureInPictureParams.Builder().build()
+                                )
+                            } catch (_: Exception) {}
+                        }
                         result.success(null)
                     }
                     else -> result.notImplemented()

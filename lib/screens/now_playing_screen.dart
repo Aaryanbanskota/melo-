@@ -189,6 +189,96 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     });
   }
 
+  void _openEqualizerSheet() {
+    const presets = ['Flat', 'Bass Boost', 'Vocal', 'Rock', 'Pop'];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ListenableBuilder(
+          listenable: widget.controller,
+          builder: (_, _) {
+            final currentPreset = widget.controller.eqPreset;
+            final bass = widget.controller.bassStrength;
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Equalizer & Bass Boost',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: presets.map((p) {
+                      final selected = p == currentPreset;
+                      return ChoiceChip(
+                        label: Text(p),
+                        selected: selected,
+                        onSelected: (_) => widget.controller.setEqualizer(
+                          preset: p,
+                          bassStrength: bass,
+                        ),
+                        selectedColor: const Color(0xFF1DB954),
+                        backgroundColor: const Color(0xFF282828),
+                        labelStyle: TextStyle(
+                          color: selected ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        showCheckmark: false,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Text(
+                        'Bass Boost',
+                        style: TextStyle(
+                          color: Color(0xFFBDBDBD),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${(bass / 10).round()}%',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: bass.toDouble(),
+                    min: 0,
+                    max: 1000,
+                    activeColor: const Color(0xFF1DB954),
+                    onChanged: (v) => widget.controller.setEqualizer(
+                      preset: currentPreset,
+                      bassStrength: v.round(),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   void _triggerDoubleTapLike(MediaItem item) {
     HapticFeedback.lightImpact();
     if (!widget.likedPathsNotifier.value.contains(item.path)) {
@@ -1107,7 +1197,31 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: _openEqualizerSheet,
+                        icon: Icon(
+                          Icons.equalizer_rounded,
+                          size: 16,
+                          color: widget.controller.eqPreset != 'Flat' ||
+                                  widget.controller.bassStrength > 0
+                              ? const Color(0xFF1DB954)
+                              : const Color(0xFFBDBDBD),
+                        ),
+                        label: Text(
+                          'EQ',
+                          style: TextStyle(
+                            color: widget.controller.eqPreset != 'Flat' ||
+                                    widget.controller.bassStrength > 0
+                                ? const Color(0xFF1DB954)
+                                : const Color(0xFFBDBDBD),
+                          ),
+                        ),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
                       TextButton.icon(
                         onPressed: () => _openLyricsSheet(item),
                         icon: const Icon(Icons.lyrics_outlined, size: 16),

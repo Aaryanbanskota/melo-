@@ -518,4 +518,55 @@ class LocalAccountStorage {
       return {};
     }
   }
+
+  /// Exports playlists, liked tracks, imported paths, custom tags, artist images,
+  /// and listening analytics as a compact JSON backup string.
+  Future<String> exportBackupJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    final backup = <String, dynamic>{
+      'version': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'playlists': prefs.getString(_keyPlaylists),
+      'liked': prefs.getStringList(_keyLikedPaths) ?? const <String>[],
+      'imported': prefs.getStringList(_keyImportedPaths) ?? const <String>[],
+      'customTags': prefs.getString(_keyCustomTags),
+      'artistImages': prefs.getString(_keyArtistImages),
+      'analytics': prefs.getString(_keyListeningAnalytics),
+    };
+    return jsonEncode(backup);
+  }
+
+  /// Restores Melo playlists, likes, tags, and stats from a JSON backup string.
+  Future<bool> importBackupJson(String raw) async {
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      if (!decoded.containsKey('version')) return false;
+      final prefs = await SharedPreferences.getInstance();
+
+      final pl = decoded['playlists'] as String?;
+      if (pl != null) await prefs.setString(_keyPlaylists, pl);
+
+      final liked = (decoded['liked'] as List?)?.cast<String>();
+      if (liked != null) await prefs.setStringList(_keyLikedPaths, liked);
+
+      final imported = (decoded['imported'] as List?)?.cast<String>();
+      if (imported != null) {
+        await prefs.setStringList(_keyImportedPaths, imported);
+      }
+
+      final tags = decoded['customTags'] as String?;
+      if (tags != null) await prefs.setString(_keyCustomTags, tags);
+
+      final artists = decoded['artistImages'] as String?;
+      if (artists != null) await prefs.setString(_keyArtistImages, artists);
+
+      final analytics = decoded['analytics'] as String?;
+      if (analytics != null) {
+        await prefs.setString(_keyListeningAnalytics, analytics);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

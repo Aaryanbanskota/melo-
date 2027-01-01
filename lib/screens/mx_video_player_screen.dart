@@ -100,6 +100,32 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
     return '$mins:$secs';
   }
 
+  Future<void> _enterPip() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _systemUiChannel.invokeMethod('enterPip');
+    } catch (_) {}
+  }
+
+  void _toggleAudioOnly(MediaItem item) {
+    final nextAudioOnly = !widget.controller.isAudioOnlyVideo;
+    widget.controller.playItem(
+      item,
+      queue: widget.controller.queue,
+      previewOnly: widget.controller.isPreviewOnly,
+      audioOnly: nextAudioOnly,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          nextAudioOnly
+              ? 'Background audio mode enabled (saves battery)'
+              : 'Video mode restored',
+        ),
+      ),
+    );
+  }
+
   Future<void> _triggerAudioControl() async {
     if (Platform.isAndroid) {
       try {
@@ -291,6 +317,16 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                                   ),
                                 ),
                               ),
+                              if (Platform.isAndroid)
+                                IconButton(
+                                  tooltip: 'Picture-in-Picture',
+                                  onPressed: _enterPip,
+                                  icon: const Icon(
+                                    Icons.picture_in_picture_alt_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                ),
                               if (widget.importedPathsNotifier != null &&
                                   widget.onImportItem != null)
                                 ValueListenableBuilder<Set<String>>(
@@ -653,6 +689,19 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                                         ? accent
                                         : const Color(0xFFBDBDBD),
                                   ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: widget.controller.isAudioOnlyVideo
+                                    ? 'Switch to Video'
+                                    : 'Play as Audio (saves battery)',
+                                onPressed: () => _toggleAudioOnly(item),
+                                icon: Icon(
+                                  Icons.headphones_rounded,
+                                  size: 20,
+                                  color: widget.controller.isAudioOnlyVideo
+                                      ? accent
+                                      : Colors.white,
                                 ),
                               ),
                               TextButton.icon(

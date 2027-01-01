@@ -16,6 +16,7 @@ class _FakePlaybackController extends PlaybackController {
     MediaItem item, {
     List<MediaItem>? queue,
     bool previewOnly = false,
+    bool audioOnly = false,
   }) async {}
 
   @override
