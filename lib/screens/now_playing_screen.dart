@@ -1,8 +1,6 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
 import '../models/media_item.dart';
 import '../services/artwork_service.dart';
 import '../services/device_audio_detector.dart';
@@ -10,10 +8,9 @@ import '../services/local_account_storage.dart';
 import '../services/lyrics_service.dart';
 import '../services/playback_controller.dart';
 import '../widgets/media_artwork.dart';
-import 'fullscreen_video_player.dart';
 
-/// Full-screen Now Playing view with Dynamic Album Glow, Peek-Swipe Carousel,
-/// MX-style Video Player, Sleep Timer, Playback Speed, Lyrics, and Up Next Queue.
+/// Full-screen Music Player view with Dynamic Album Glow, Peek-Swipe Carousel,
+/// Sleep Timer, Playback Speed, Lyrics, and Up Next Queue.
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({
     super.key,
@@ -186,18 +183,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     Future<void>.delayed(const Duration(seconds: 2), () {
       _endNoticeShown = false;
     });
-  }
-
-  void _openFullscreenVideo() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => FullscreenVideoPlayer(
-          controller: widget.controller,
-          likedPathsNotifier: widget.likedPathsNotifier,
-          onToggleLike: widget.onToggleLike,
-        ),
-      ),
-    );
   }
 
   void _triggerDoubleTapLike(MediaItem item) {
@@ -703,11 +688,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         }
 
         final durMs = widget.controller.duration.inMilliseconds;
-        final mobileVc = widget.controller.mobileVideoController;
-        final showMobileVideo = item.isVideo &&
-            (Platform.isAndroid || Platform.isIOS) &&
-            mobileVc != null &&
-            mobileVc.value.isInitialized;
 
         return GestureDetector(
           onVerticalDragUpdate: (details) {
@@ -772,7 +752,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                             ),
                             Expanded(
                               child: Text(
-                                item.isVideo ? 'MX VIDEO PLAYER' : 'NOW PLAYING',
+                                'NOW PLAYING',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Color(0xFFBDBDBD),
@@ -825,11 +805,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           ],
                         ),
                   const Spacer(),
-                  _buildInteractiveMediaCarousel(
-                    item,
-                    showMobileVideo,
-                    mobileVc,
-                  ),
+                  _buildInteractiveMediaCarousel(item),
                   const Spacer(),
                   Row(
                     children: [
@@ -994,18 +970,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           size: 36,
                         ),
                       ),
-                      if (item.isVideo)
-                        IconButton(
-                          tooltip: 'Rewind 10s',
-                          onPressed: () => widget.controller.seekRelative(
-                            const Duration(seconds: -10),
-                          ),
-                          icon: const Icon(
-                            Icons.replay_10_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
-                        ),
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
                         width: 64,
@@ -1028,18 +992,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           ),
                         ),
                       ),
-                      if (item.isVideo)
-                        IconButton(
-                          tooltip: 'Forward 10s',
-                          onPressed: () => widget.controller.seekRelative(
-                            const Duration(seconds: 10),
-                          ),
-                          icon: const Icon(
-                            Icons.forward_10_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
-                        ),
                       IconButton(
                         tooltip: 'Next',
                         onPressed: widget.controller.next,
@@ -1065,60 +1017,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       ),
                     ],
                   ),
-                  if (item.isVideo) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.volume_down_rounded,
-                          color: Color(0xFFBDBDBD),
-                          size: 20,
-                        ),
-                        Expanded(
-                          child: SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 3,
-                              thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
-                              ),
-                              overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 12,
-                              ),
-                              activeTrackColor: Colors.white,
-                              inactiveTrackColor:
-                                  Colors.white.withValues(alpha: 0.24),
-                              thumbColor: Colors.white,
-                            ),
-                            child: Slider(
-                              value: widget.controller.volume,
-                              onChanged: widget.controller.setVolume,
-                            ),
-                          ),
-                        ),
-                        const Icon(
-                          Icons.volume_up_rounded,
-                          color: Color(0xFFBDBDBD),
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      if (item.isVideo) ...[
-                        TextButton.icon(
-                          onPressed: _openFullscreenVideo,
-                          icon: const Icon(Icons.fullscreen_rounded, size: 18),
-                          label: const Text('Fullscreen'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
                       PopupMenuButton<double>(
                         color: const Color(0xFF282828),
                         onSelected: widget.controller.setPlaybackSpeed,
@@ -1198,11 +1100,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
-  Widget _buildInteractiveMediaCarousel(
-    MediaItem currentItem,
-    bool showMobileVideo,
-    VideoPlayerController? mobileVc,
-  ) {
+  Widget _buildInteractiveMediaCarousel(MediaItem currentItem) {
     final queue = widget.controller.queue.isNotEmpty
         ? widget.controller.queue
         : [currentItem];
@@ -1244,14 +1142,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    if (isCurrent && pageItem.isVideo)
-                      _buildVideoStage(pageItem, showMobileVideo, mobileVc)
-                    else
-                      MediaArtwork(
-                        item: pageItem,
-                        size: 268,
-                        borderRadius: 16,
-                      ),
+                    MediaArtwork(
+                      item: pageItem,
+                      size: 268,
+                      borderRadius: 16,
+                    ),
                     if (isCurrent && _showLikeBurst)
                       _DoubleHeartBurst(key: ValueKey(_likeBurstSeq)),
                   ],
@@ -1259,199 +1154,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
               ),
             );
           },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVideoStage(
-    MediaItem item,
-    bool showMobileVideo,
-    VideoPlayerController? mobileVc,
-  ) {
-    if (!Platform.isLinux && item.extension.toLowerCase() == 'gif') {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 280),
-          child: Stack(
-            alignment: Alignment.bottomRight,
-            children: [
-              Image.file(
-                File(item.path),
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-              ),
-              _FullscreenIconOverlay(onTap: _openFullscreenVideo),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (showMobileVideo && mobileVc != null) {
-      final ratio = mobileVc.value.aspectRatio > 0
-          ? mobileVc.value.aspectRatio
-          : 16 / 9;
-      return ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 280),
-        child: AspectRatio(
-          aspectRatio: ratio,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                VideoPlayer(mobileVc),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onDoubleTap: () {
-                          HapticFeedback.selectionClick();
-                          widget.controller.seekRelative(
-                            const Duration(seconds: -10),
-                          );
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      flex: 4,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onDoubleTap: () => _triggerDoubleTapLike(item),
-                      ),
-                    ),
-                    Expanded(
-                      flex: 3,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onDoubleTap: () {
-                          HapticFeedback.selectionClick();
-                          widget.controller.seekRelative(
-                            const Duration(seconds: 10),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                if (_showLikeBurst)
-                  Center(child: _DoubleHeartBurst(key: ValueKey(_likeBurstSeq))),
-                Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: _FullscreenIconOverlay(onTap: _openFullscreenVideo),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      width: double.infinity,
-      constraints: const BoxConstraints(maxHeight: 280),
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF2E2E2E)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: ValueListenableBuilder<Uint8List?>(
-                valueListenable: widget.controller.currentVideoFrame,
-                builder: (context, frame, _) {
-                  if (frame != null) {
-                    return Image.memory(
-                      frame,
-                      fit: BoxFit.contain,
-                      gaplessPlayback: true,
-                    );
-                  }
-                  return Center(
-                    child: MediaArtwork(item: item, size: 160, borderRadius: 12),
-                  );
-                },
-              ),
-            ),
-            // Left 30% seek -10s, Center 40% double-tap to like, Right 30% seek +10s
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onDoubleTap: () {
-                      HapticFeedback.selectionClick();
-                      widget.controller.seekRelative(
-                        const Duration(seconds: -10),
-                      );
-                    },
-                  ),
-                ),
-                Expanded(
-                  flex: 4,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onDoubleTap: () => _triggerDoubleTapLike(item),
-                  ),
-                ),
-                Expanded(
-                  flex: 3,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onDoubleTap: () {
-                      HapticFeedback.selectionClick();
-                      widget.controller.seekRelative(
-                        const Duration(seconds: 10),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-            if (_showLikeBurst)
-              Center(child: _DoubleHeartBurst(key: ValueKey(_likeBurstSeq))),
-            Positioned(
-              right: 8,
-              bottom: 8,
-              child: _FullscreenIconOverlay(onTap: _openFullscreenVideo),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FullscreenIconOverlay extends StatelessWidget {
-  const _FullscreenIconOverlay({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.62),
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: const Padding(
-          padding: EdgeInsets.all(6),
-          child: Icon(
-            Icons.fullscreen_rounded,
-            color: Colors.white,
-            size: 22,
-          ),
         ),
       ),
     );

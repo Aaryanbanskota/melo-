@@ -11,6 +11,7 @@ import 'account_menu_sheet.dart';
 import 'artist_detail_page.dart';
 import 'detected_media_page.dart';
 import 'listening_stats_page.dart';
+import 'mx_video_player_screen.dart';
 import 'now_playing_screen.dart';
 import 'playlist_detail_page.dart';
 import 'tabs/home_tab.dart';
@@ -775,20 +776,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _openNowPlaying() {
     if (_nowPlayingOpen || !mounted) return;
+    final current = _playbackController.currentItem;
+    if (current == null) return;
     _nowPlayingOpen = true;
+    final targetScreen = current.isVideo
+        ? MxVideoPlayerScreen(
+            controller: _playbackController,
+            likedPathsNotifier: _likedPathsNotifier,
+            onToggleLike: _toggleLike,
+            onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+            onRemoveFromImported: _removeFromImported,
+          )
+        : NowPlayingScreen(
+            controller: _playbackController,
+            storage: widget.storage,
+            likedPathsNotifier: _likedPathsNotifier,
+            onToggleLike: _toggleLike,
+            onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+            onRemoveFromImported: _removeFromImported,
+            onEditTags: _editTrackTags,
+          );
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 280),
         reverseTransitionDuration: const Duration(milliseconds: 220),
-        pageBuilder: (_, _, _) => NowPlayingScreen(
-          controller: _playbackController,
-          storage: widget.storage,
-          likedPathsNotifier: _likedPathsNotifier,
-          onToggleLike: _toggleLike,
-          onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
-          onRemoveFromImported: _removeFromImported,
-          onEditTags: _editTrackTags,
-        ),
+        pageBuilder: (_, _, _) => targetScreen,
         transitionsBuilder: (_, animation, _, child) {
           final offset = Tween<Offset>(
             begin: const Offset(0, 1),

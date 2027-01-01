@@ -1,0 +1,745 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
+import '../models/media_item.dart';
+import '../services/artwork_service.dart';
+import '../services/device_audio_detector.dart';
+import '../services/playback_controller.dart';
+import '../services/theme_accent.dart';
+import '../widgets/media_artwork.dart';
+import 'fullscreen_video_player.dart';
+
+/// Dedicated MX-style Video Player screen, completely separated from the Music Player.
+class MxVideoPlayerScreen extends StatefulWidget {
+  const MxVideoPlayerScreen({
+    super.key,
+    required this.controller,
+    required this.likedPathsNotifier,
+    required this.onToggleLike,
+    required this.onAddToPlaylist,
+    required this.onRemoveFromImported,
+  });
+
+  final PlaybackController controller;
+  final ValueListenable<Set<String>> likedPathsNotifier;
+  final void Function(MediaItem item) onToggleLike;
+  final void Function(MediaItem item) onAddToPlaylist;
+  final Future<void> Function(MediaItem item) onRemoveFromImported;
+
+  @override
+  State<MxVideoPlayerScreen> createState() => _MxVideoPlayerScreenState();
+}
+
+class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
+  DeviceAudioStatus? _deviceStatus;
+  Color _glowColor = const Color(0xFF1DB954);
+  String? _glowPath;
+  double _dragOffset = 0;
+  double? _scrubMs;
+  bool _showLikeBurst = false;
+  int _likeBurstSeq = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    DeviceAudioDetector.instance.detectStatus(context).then((s) {
+      if (mounted) setState(() => _deviceStatus = s);
+    });
+  }
+
+  void _syncGlowColor(MediaItem item) {
+    if (_glowPath == item.path) return;
+    _glowPath = item.path;
+    _glowColor = ArtworkService.instance.getFallbackColor(item.path);
+    ArtworkService.instance.getDominantColor(item).then((c) {
+      if (mounted && _glowPath == item.path) {
+        setState(() => _glowColor = c);
+      }
+    });
+  }
+
+  void _triggerDoubleTapLike(MediaItem item) {
+    HapticFeedback.lightImpact();
+    if (!widget.likedPathsNotifier.value.contains(item.path)) {
+      widget.onToggleLike(item);
+    }
+    final seq = ++_likeBurstSeq;
+    setState(() => _showLikeBurst = true);
+    Future<void>.delayed(const Duration(milliseconds: 760), () {
+      if (mounted && _likeBurstSeq == seq) {
+        setState(() => _showLikeBurst = false);
+      }
+    });
+  }
+
+  void _openFullscreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FullscreenVideoPlayer(
+          controller: widget.controller,
+          likedPathsNotifier: widget.likedPathsNotifier,
+          onToggleLike: widget.onToggleLike,
+        ),
+      ),
+    );
+  }
+
+  String _fmt(Duration d) {
+    final totalSecs = d.inSeconds.abs();
+    final mins = (totalSecs ~/ 60).toString();
+    final secs = (totalSecs % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  void _openMoreMenu(MediaItem item) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.fullscreen_rounded, color: Colors.white),
+              title: const Text(
+                'Fullscreen Mode',
+                style: TextStyle(color: Colors.white),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openFullscreen();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.playlist_add_rounded, color: Colors.white),
+              title: const Text(
+                'Add to playlist',
+                style: TextStyle(color: Colors.white),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                widget.onAddToPlaylist(item);
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.delete_outline_rounded,
+                color: Color(0xFFE57373),
+              ),
+              title: const Text(
+                'Remove from Home',
+                style: TextStyle(color: Color(0xFFE57373)),
+              ),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                await widget.onRemoveFromImported(item);
+                if (mounted) Navigator.of(context).pop();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Color>(
+      valueListenable: meloAccentNotifier,
+      builder: (context, accent, _) => ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) {
+          final item = widget.controller.currentItem;
+          if (item == null) {
+            return Scaffold(
+              backgroundColor: const Color(0xFF121212),
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text(
+                    'Close',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          _syncGlowColor(item);
+          final durMs = widget.controller.duration.inMilliseconds;
+          final vc = widget.controller.mobileVideoController;
+          final showMobileVideo = (Platform.isAndroid || Platform.isIOS) &&
+              vc != null &&
+              vc.value.isInitialized &&
+              item.extension.toLowerCase() != 'gif';
+
+          return GestureDetector(
+            onVerticalDragUpdate: (d) {
+              if (d.delta.dy > 0 || _dragOffset > 0) {
+                setState(() {
+                  _dragOffset = (_dragOffset + d.delta.dy).clamp(0.0, 400.0);
+                });
+              }
+            },
+            onVerticalDragEnd: (d) {
+              final vy = d.primaryVelocity ?? 0;
+              if (_dragOffset > 110 || vy > 500) {
+                Navigator.of(context).pop();
+              } else {
+                setState(() => _dragOffset = 0);
+              }
+            },
+            child: AnimatedContainer(
+              duration: _dragOffset == 0
+                  ? const Duration(milliseconds: 200)
+                  : Duration.zero,
+              transform: Matrix4.translationValues(0, _dragOffset, 0),
+              child: Scaffold(
+                body: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(const Color(0xFF181818), _glowColor, 0.35)!,
+                        const Color(0xFF121212),
+                        const Color(0xFF0A0A0A),
+                      ],
+                    ),
+                  ),
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 8,
+                      ),
+                      child: Column(
+                        children: [
+                          // Top Header
+                          Row(
+                            children: [
+                              IconButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: Colors.white,
+                                  size: 32,
+                                ),
+                              ),
+                              const Expanded(
+                                child: Text(
+                                  'MX VIDEO PLAYER',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Color(0xFFBDBDBD),
+                                    fontSize: 12,
+                                    letterSpacing: 1.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'More',
+                                onPressed: () => _openMoreMenu(item),
+                                icon: const Icon(
+                                  Icons.more_vert_rounded,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const Spacer(),
+
+                          // Video Surface
+                          _buildVideoStage(item, showMobileVideo, vc),
+
+                          const Spacer(),
+
+                          // Title + Artist + Output Device + Like
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            item.artist,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFFBDBDBD),
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_deviceStatus != null) ...[
+                                          const SizedBox(width: 8),
+                                          Icon(
+                                            _deviceStatus!.audioIcon,
+                                            size: 16,
+                                            color: accent,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ValueListenableBuilder<Set<String>>(
+                                valueListenable: widget.likedPathsNotifier,
+                                builder: (_, liked, _) {
+                                  final isLiked = liked.contains(item.path);
+                                  return IconButton(
+                                    onPressed: () => widget.onToggleLike(item),
+                                    icon: Icon(
+                                      isLiked
+                                          ? Icons.favorite_rounded
+                                          : Icons.favorite_border_rounded,
+                                      color: isLiked ? accent : Colors.white,
+                                      size: 26,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 8),
+
+                          // Sleek Video Seekbar (elapsed on left, remaining on right)
+                          ValueListenableBuilder<Duration>(
+                            valueListenable: widget.controller.positionNotifier,
+                            builder: (_, pos, _) {
+                              final maxMs =
+                                  durMs > 0 ? durMs.toDouble() : 1.0;
+                              final valMs =
+                                  (_scrubMs ?? pos.inMilliseconds.toDouble())
+                                      .clamp(0.0, maxMs);
+                              final displayPos =
+                                  Duration(milliseconds: valMs.round());
+                              final rem =
+                                  widget.controller.duration - displayPos;
+
+                              return Column(
+                                children: [
+                                  SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 3,
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                        overlayRadius: 12,
+                                      ),
+                                      activeTrackColor: Colors.white,
+                                      inactiveTrackColor:
+                                          Colors.white.withValues(alpha: 0.24),
+                                      thumbColor: Colors.white,
+                                    ),
+                                    child: Slider(
+                                      value: valMs,
+                                      min: 0,
+                                      max: maxMs,
+                                      onChanged: durMs > 0
+                                          ? (v) => setState(() => _scrubMs = v)
+                                          : null,
+                                      onChangeEnd: durMs > 0
+                                          ? (v) {
+                                              setState(() => _scrubMs = null);
+                                              widget.controller.seek(
+                                                Duration(
+                                                  milliseconds: v.round(),
+                                                ),
+                                              );
+                                            }
+                                          : null,
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          _fmt(displayPos),
+                                          style: const TextStyle(
+                                            color: Color(0xFF9E9E9E),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        Text(
+                                          durMs > 0
+                                              ? '-${_fmt(rem)}'
+                                              : '0:00',
+                                          style: const TextStyle(
+                                            color: Color(0xFF9E9E9E),
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+
+                          const SizedBox(height: 10),
+
+                          // Clean Video Playback Controls (Rewind, Play/Pause, Forward)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              IconButton(
+                                tooltip: 'Previous',
+                                onPressed: widget.controller.previous,
+                                icon: const Icon(
+                                  Icons.skip_previous_rounded,
+                                  color: Color(0xFFBDBDBD),
+                                  size: 30,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Rewind 10s',
+                                onPressed: () => widget.controller.seekRelative(
+                                  const Duration(seconds: -10),
+                                ),
+                                icon: const Icon(
+                                  Icons.fast_rewind_rounded,
+                                  color: Colors.white,
+                                  size: 38,
+                                ),
+                              ),
+                              Container(
+                                width: 64,
+                                height: 64,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white,
+                                ),
+                                child: IconButton(
+                                  onPressed: () {
+                                    HapticFeedback.selectionClick();
+                                    widget.controller.togglePlayPause();
+                                  },
+                                  icon: Icon(
+                                    widget.controller.isPlaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    color: const Color(0xFF121212),
+                                    size: 38,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Forward 10s',
+                                onPressed: () => widget.controller.seekRelative(
+                                  const Duration(seconds: 10),
+                                ),
+                                icon: const Icon(
+                                  Icons.fast_forward_rounded,
+                                  color: Colors.white,
+                                  size: 38,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Next',
+                                onPressed: widget.controller.next,
+                                icon: const Icon(
+                                  Icons.skip_next_rounded,
+                                  color: Color(0xFFBDBDBD),
+                                  size: 30,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 10),
+
+                          // Volume Slider (matching sample UI)
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.volume_down_rounded,
+                                color: Color(0xFFBDBDBD),
+                                size: 20,
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6,
+                                    ),
+                                    overlayShape:
+                                        const RoundSliderOverlayShape(
+                                      overlayRadius: 12,
+                                    ),
+                                    activeTrackColor: Colors.white,
+                                    inactiveTrackColor:
+                                        Colors.white.withValues(alpha: 0.24),
+                                    thumbColor: Colors.white,
+                                  ),
+                                  child: Slider(
+                                    value: widget.controller.volume,
+                                    onChanged: widget.controller.setVolume,
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.volume_up_rounded,
+                                color: Color(0xFFBDBDBD),
+                                size: 20,
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 4),
+
+                          // Bottom Video Utility Row (Speed, Loop, Fullscreen)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              PopupMenuButton<double>(
+                                color: const Color(0xFF282828),
+                                onSelected: widget.controller.setPlaybackSpeed,
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 0.5,
+                                    child: Text('0.5x', style: TextStyle(color: Colors.white)),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 1.0,
+                                    child: Text('1.0x', style: TextStyle(color: Colors.white)),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 1.25,
+                                    child: Text('1.25x', style: TextStyle(color: Colors.white)),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 1.5,
+                                    child: Text('1.5x', style: TextStyle(color: Colors.white)),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 2.0,
+                                    child: Text('2.0x', style: TextStyle(color: Colors.white)),
+                                  ),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF262626),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '${widget.controller.playbackSpeed}x',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: widget.controller.cycleRepeatMode,
+                                icon: Icon(
+                                  widget.controller.repeatMode ==
+                                          MeloRepeatMode.one
+                                      ? Icons.repeat_one_rounded
+                                      : Icons.repeat_rounded,
+                                  size: 18,
+                                  color: widget.controller.repeatMode !=
+                                          MeloRepeatMode.off
+                                      ? accent
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                                label: Text(
+                                  'Loop',
+                                  style: TextStyle(
+                                    color: widget.controller.repeatMode !=
+                                            MeloRepeatMode.off
+                                        ? accent
+                                        : const Color(0xFFBDBDBD),
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _openFullscreen,
+                                icon: const Icon(
+                                  Icons.fullscreen_rounded,
+                                  size: 20,
+                                  color: Colors.white,
+                                ),
+                                label: const Text(
+                                  'Fullscreen',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildVideoStage(
+    MediaItem item,
+    bool showMobileVideo,
+    VideoPlayerController? mobileVc,
+  ) {
+    Widget content;
+    if (!Platform.isLinux && item.extension.toLowerCase() == 'gif') {
+      content = Image.file(
+        File(item.path),
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+      );
+    } else if (showMobileVideo && mobileVc != null) {
+      final ratio = mobileVc.value.aspectRatio > 0
+          ? mobileVc.value.aspectRatio
+          : 16 / 9;
+      content = AspectRatio(
+        aspectRatio: ratio,
+        child: VideoPlayer(mobileVc),
+      );
+    } else {
+      content = AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ValueListenableBuilder<Uint8List?>(
+          valueListenable: widget.controller.currentVideoFrame,
+          builder: (_, frame, _) {
+            if (frame != null) {
+              return Image.memory(
+                frame,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              );
+            }
+            return Center(
+              child: MediaArtwork(item: item, size: 160, borderRadius: 12),
+            );
+          },
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(maxHeight: 280),
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF2E2E2E)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          content,
+          Positioned.fill(
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onDoubleTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.controller.seekRelative(
+                        const Duration(seconds: -10),
+                      );
+                    },
+                  ),
+                ),
+                Expanded(
+                  flex: 4,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onDoubleTap: () => _triggerDoubleTapLike(item),
+                  ),
+                ),
+                Expanded(
+                  flex: 3,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onDoubleTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.controller.seekRelative(
+                        const Duration(seconds: 10),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_showLikeBurst)
+            IgnorePointer(
+              child: Icon(
+                Icons.favorite_rounded,
+                key: ValueKey(_likeBurstSeq),
+                color: const Color(0xFFFF3B5C),
+                size: 80,
+              ),
+            ),
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.62),
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                onTap: _openFullscreen,
+                borderRadius: BorderRadius.circular(8),
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.fullscreen_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
