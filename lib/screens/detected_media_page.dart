@@ -48,8 +48,9 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
     super.dispose();
   }
 
-  List<MediaItem> _filtered(Set<String> liked) {
+  List<MediaItem> _filtered(Set<String> liked, Set<String> importedSet) {
     final list = widget.allMedia.where((item) {
+      if (importedSet.contains(item.path)) return false;
       if (_filter == 'Songs' && !item.isAudio) return false;
       if (_filter == 'Videos' && !item.isVideo) return false;
       if (_query.isNotEmpty) {
@@ -176,7 +177,7 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
       builder: (context, liked, _) => ValueListenableBuilder<Set<String>>(
         valueListenable: importedListenable,
         builder: (context, importedSet, _) {
-          final items = _filtered(liked);
+          final items = _filtered(liked, importedSet);
           final likedUnimported = widget.allMedia
               .where(
                 (e) => liked.contains(e.path) && !importedSet.contains(e.path),

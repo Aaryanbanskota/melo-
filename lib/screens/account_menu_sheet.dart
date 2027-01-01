@@ -44,8 +44,6 @@ class AccountMenuSheet extends StatefulWidget {
 class _AccountMenuSheetState extends State<AccountMenuSheet> {
   late bool _showAll;
   late int _accentColorValue;
-  bool _isRescanning = false;
-  String? _rescanStatus;
   double _dx = 0;
   double _dy = 0;
 
@@ -56,21 +54,15 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
     _accentColorValue = widget.accentColorValue;
   }
 
-  Future<void> _handleRescan() async {
-    if (_isRescanning) return;
-    setState(() {
-      _isRescanning = true;
-      _rescanStatus = 'Scanning device folders...';
-    });
-    await widget.onRescanMedia();
-    if (!mounted) return;
-    setState(() {
-      _isRescanning = false;
-      _rescanStatus = 'Media scan complete';
-    });
-    Future<void>.delayed(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _rescanStatus = null);
-    });
+  void _openRescanPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _RescanMediaPage(
+          initialMedia: widget.allMedia,
+          onRescan: widget.onRescanMedia,
+        ),
+      ),
+    );
   }
 
   Future<void> _confirmLogout() async {
@@ -218,68 +210,10 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                 widget.onOpenDetectedMedia();
               },
             ),
-            InkWell(
-              onTap: _handleRescan,
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          _isRescanning
-                              ? 'Scanning Device Media...'
-                              : 'Rescan Device Media',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        if (_isRescanning)
-                          SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.2,
-                              color: Color(_accentColorValue),
-                            ),
-                          )
-                        else
-                          const Icon(
-                            Icons.refresh_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                      ],
-                    ),
-                    if (_isRescanning) ...[
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          minHeight: 3,
-                          backgroundColor: const Color(0xFF282828),
-                          color: Color(_accentColorValue),
-                        ),
-                      ),
-                    ] else if (_rescanStatus != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        _rescanStatus!,
-                        style: TextStyle(
-                          color: Color(_accentColorValue),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+            _MenuRow(
+              label: 'Rescan Device Media',
+              trailingIcon: Icons.refresh_rounded,
+              onTap: _openRescanPage,
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -450,6 +384,166 @@ class _MenuRow extends StatelessWidget {
               Icon(trailingIcon, color: Colors.white, size: 20),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RescanMediaPage extends StatefulWidget {
+  const _RescanMediaPage({
+    required this.initialMedia,
+    required this.onRescan,
+  });
+
+  final List<MediaItem> initialMedia;
+  final Future<void> Function() onRescan;
+
+  @override
+  State<_RescanMediaPage> createState() => _RescanMediaPageState();
+}
+
+class _RescanMediaPageState extends State<_RescanMediaPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinCtrl;
+  bool _scanning = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    )..repeat();
+    _runScan();
+  }
+
+  @override
+  void dispose() {
+    _spinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runScan() async {
+    if (!mounted) return;
+    setState(() => _scanning = true);
+    _spinCtrl.repeat();
+    await widget.onRescan();
+    if (!mounted) return;
+    _spinCtrl.stop();
+    setState(() => _scanning = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final songs = widget.initialMedia.where((e) => e.isAudio).length;
+    final videos = widget.initialMedia.where((e) => e.isVideo).length;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF222222),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                label: const Text(
+                  'back',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const Spacer(),
+              Center(
+                child: RotationTransition(
+                  turns: _spinCtrl,
+                  child: const Icon(
+                    Icons.refresh_rounded,
+                    color: Colors.white,
+                    size: 132,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Center(
+                child: Text(
+                  'Rescanning device media',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                _scanning
+                    ? 'Scanning your device folders for new songs and videos...'
+                    : 'Media of this device has been scanned: $songs song${songs == 1 ? '' : 's'} and $videos video${videos == 1 ? '' : 's'} detected and ready in Detected Media.',
+                style: const TextStyle(
+                  color: Color(0xFFBDBDBD),
+                  fontSize: 16,
+                  height: 1.45,
+                ),
+              ),
+              const Spacer(),
+              Row(
+                children: [
+                  OutlinedButton(
+                    onPressed: _scanning ? null : _runScan,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFF8E8E8E)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: const Text(
+                      'Scan again',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  ElevatedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2CA64B),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: const Text(
+                      'Got it',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
         ),
       ),
     );

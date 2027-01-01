@@ -6,8 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
 import '../services/theme_accent.dart';
-import '../widgets/birthday_age_picker.dart';
 import '../widgets/media_artwork.dart';
+import '../widgets/melo_cake_icon.dart';
 import '../widgets/profile_avatar.dart';
 
 /// Spotify-style Profile & Account page with:
@@ -160,120 +160,253 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
     widget.onAccountUpdated(updated);
   }
 
-  /// Intentionally multi-step (3 processes) so birthday cannot be changed casually.
+  /// Intentionally multi-step (3 full-page steps) so birthday cannot be changed casually.
   Future<void> _startHardBirthdayEditFlow() async {
-    // Process 1: Warning & Confirmation
-    final step1 = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF222222),
-        title: const Text(
-          'Birthday is Locked',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-        ),
-        content: const Text(
-          'Your birthday/age is protected from accidental edits. You must complete 3 verification steps to change it. Continue?',
-          style: TextStyle(color: Color(0xFFBDBDBD)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: Color(0xFF9E9E9E)),
+    // Page 1: Figma confirmation screen with exact cake icon
+    final step1 = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (ctx) => Scaffold(
+          backgroundColor: const Color(0xFF222222),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text(
+                      'back',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const Spacer(),
+                  const Center(child: MeloCakeIcon(size: 148)),
+                  const SizedBox(height: 28),
+                  const Text(
+                    'Are you sure you want to\nupgrade your birthday ?',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 27,
+                      fontWeight: FontWeight.w900,
+                      height: 1.2,
+                    ),
+                  ),
+                  const Spacer(),
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFF8E8E8E)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: const Text(
+                          'Go back',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      ElevatedButton(
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2CA64B),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 30,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: const Text(
+                          'Yes',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: Colors.black,
-            ),
-            child: const Text('Step 1: Continue'),
-          ),
-        ],
+        ),
       ),
     );
     if (step1 != true || !mounted) return;
 
-    // Process 2: Verify current age + type exact phrase "CHANGE BIRTHDAY"
+    // Page 2: Identity Verification (current age + exact phrase "CHANGE BIRTHDAY")
     final ageVerifyCtrl = TextEditingController();
     final phraseCtrl = TextEditingController();
     String? verifyError;
-    final step2 = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF222222),
-          title: const Text(
-            'Step 2: Identity Verification',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Enter your current age and type CHANGE BIRTHDAY to unlock:',
-                style: TextStyle(color: Color(0xFFBDBDBD), fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: ageVerifyCtrl,
-                keyboardType: TextInputType.number,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  labelText: 'Current Age',
-                  labelStyle: TextStyle(color: Color(0xFF9E9E9E)),
+    final step2 = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setPageState) => Scaffold(
+            backgroundColor: const Color(0xFF222222),
+            body: SafeArea(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text(
+                        'back',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const Spacer(),
+                    const Center(child: MeloCakeIcon(size: 120)),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Verify your identity',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Enter your current age and type CHANGE BIRTHDAY to unlock.',
+                      style: TextStyle(color: Color(0xFFBDBDBD), fontSize: 14),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: ageVerifyCtrl,
+                      keyboardType: TextInputType.number,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        labelText: 'Current Age',
+                        labelStyle: const TextStyle(color: Color(0xFF9E9E9E)),
+                        filled: true,
+                        fillColor: const Color(0xFF333333),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phraseCtrl,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        labelText: 'Type CHANGE BIRTHDAY',
+                        labelStyle: const TextStyle(color: Color(0xFF9E9E9E)),
+                        filled: true,
+                        fillColor: const Color(0xFF333333),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    if (verifyError != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        verifyError!,
+                        style: const TextStyle(
+                          color: Color(0xFFE57373),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    Row(
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Color(0xFF8E8E8E)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'Go back',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        ElevatedButton(
+                          onPressed: () {
+                            final enteredAge =
+                                int.tryParse(ageVerifyCtrl.text.trim());
+                            final phrase = phraseCtrl.text.trim();
+                            if (enteredAge != _account.age ||
+                                phrase != 'CHANGE BIRTHDAY') {
+                              setPageState(() {
+                                verifyError =
+                                    'Verification failed. Check your current age and exact phrase.';
+                              });
+                              return;
+                            }
+                            Navigator.of(ctx).pop(true);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF2CA64B),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 28,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'Verify',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: phraseCtrl,
-                style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  labelText: 'Type CHANGE BIRTHDAY',
-                  labelStyle: TextStyle(color: Color(0xFF9E9E9E)),
-                ),
-              ),
-              if (verifyError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  verifyError!,
-                  style: const TextStyle(
-                    color: Color(0xFFE57373),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              onPressed: () {
-                final enteredAge = int.tryParse(ageVerifyCtrl.text.trim());
-                final phrase = phraseCtrl.text.trim();
-                if (enteredAge != _account.age ||
-                    phrase != 'CHANGE BIRTHDAY') {
-                  setDialogState(() {
-                    verifyError =
-                        'Verification failed. Check your current age and exact phrase.';
-                  });
-                  return;
-                }
-                Navigator.of(ctx).pop(true);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1DB954),
-                foregroundColor: Colors.black,
-              ),
-              child: const Text('Verify'),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -281,39 +414,237 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
     phraseCtrl.dispose();
     if (step2 != true || !mounted) return;
 
-    // Process 3: Pick new birthday/age & final confirmation
-    var chosenAge = _account.age;
-    final step3 = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF222222),
-        title: const Text(
-          'Step 3: Select New Birthday',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+    // Page 3: Figma "Enter your new Birthday" (day / month / year + New age :)
+    final dayCtrl = TextEditingController();
+    final monthCtrl = TextEditingController();
+    final yearCtrl = TextEditingController();
+    int? computedAge;
+    String? dateError;
+
+    int? calcAge(int d, int m, int y) {
+      final now = DateTime.now();
+      if (y < 1900 || y > now.year || m < 1 || m > 12 || d < 1 || d > 31) {
+        return null;
+      }
+      final dob = DateTime(y, m, d);
+      if (dob.year != y || dob.month != m || dob.day != d || dob.isAfter(now)) {
+        return null;
+      }
+      var age = now.year - dob.year;
+      if (now.month < dob.month ||
+          (now.month == dob.month && now.day < dob.day)) {
+        age--;
+      }
+      return (age >= 1 && age <= 120) ? age : null;
+    }
+
+    final step3 = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setPageState) {
+            void recompute() {
+              final d = int.tryParse(dayCtrl.text.trim());
+              final m = int.tryParse(monthCtrl.text.trim());
+              final y = int.tryParse(yearCtrl.text.trim());
+              setPageState(() {
+                dateError = null;
+                computedAge = (d != null && m != null && y != null)
+                    ? calcAge(d, m, y)
+                    : null;
+              });
+            }
+
+            return Scaffold(
+              backgroundColor: const Color(0xFF222222),
+              body: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 16,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text(
+                          'back',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const Spacer(),
+                      const Center(child: MeloCakeIcon(size: 148)),
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Enter your new Birthday',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF3A3A3A),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: dayCtrl,
+                                keyboardType: TextInputType.number,
+                                textAlign: TextAlign.center,
+                                maxLength: 2,
+                                onChanged: (_) => recompute(),
+                                style: const TextStyle(color: Colors.white),
+                                decoration: const InputDecoration(
+                                  counterText: '',
+                                  hintText: 'day',
+                                  hintStyle:
+                                      TextStyle(color: Color(0xFFBDBDBD)),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: monthCtrl,
+                                keyboardType: TextInputType.number,
+                                textAlign: TextAlign.center,
+                                maxLength: 2,
+                                onChanged: (_) => recompute(),
+                                style: const TextStyle(color: Colors.white),
+                                decoration: const InputDecoration(
+                                  counterText: '',
+                                  hintText: 'month',
+                                  hintStyle:
+                                      TextStyle(color: Color(0xFFBDBDBD)),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                controller: yearCtrl,
+                                keyboardType: TextInputType.number,
+                                textAlign: TextAlign.center,
+                                maxLength: 4,
+                                onChanged: (_) => recompute(),
+                                style: const TextStyle(color: Colors.white),
+                                decoration: const InputDecoration(
+                                  counterText: '',
+                                  hintText: 'year',
+                                  hintStyle:
+                                      TextStyle(color: Color(0xFFBDBDBD)),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        computedAge != null
+                            ? 'New age : $computedAge'
+                            : 'New age :',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      if (dateError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          dateError!,
+                          style: const TextStyle(
+                            color: Color(0xFFE57373),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                      const Spacer(),
+                      Row(
+                        children: [
+                          OutlinedButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0xFF8E8E8E)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                                vertical: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: const Text(
+                              'Go back',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          ElevatedButton(
+                            onPressed: () {
+                              if (computedAge == null) {
+                                setPageState(() {
+                                  dateError =
+                                      'Please enter a valid day, month, and year.';
+                                });
+                                return;
+                              }
+                              Navigator.of(ctx).pop(computedAge);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF2CA64B),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 26,
+                                vertical: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: const Text(
+                              'Upgrade',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
-        content: SizedBox(
-          width: 340,
-          child: BirthdayAgePicker(
-            initialAge: _account.age,
-            onAgeChanged: (age) => chosenAge = age,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(chosenAge),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1DB954),
-              foregroundColor: Colors.black,
-            ),
-            child: const Text('Confirm Update'),
-          ),
-        ],
       ),
     );
+    dayCtrl.dispose();
+    monthCtrl.dispose();
+    yearCtrl.dispose();
 
     if (step3 == null || !mounted) return;
     final updated = await widget.storage.saveAccount(

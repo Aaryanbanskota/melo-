@@ -358,30 +358,94 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
           IconButton(
             tooltip: 'About Listening Stats',
             onPressed: () {
-              showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  backgroundColor: const Color(0xFF222222),
-                  title: const Text(
-                    'Listening Stats',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  content: const Text(
-                    'All listening minutes, top artists, top albums, and play timestamps are tracked 100% locally on your device.',
-                    style: TextStyle(color: Color(0xFFBDBDBD)),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text(
-                        'Got it',
-                        style: TextStyle(color: Color(0xFF1DB954)),
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (ctx) => Scaffold(
+                    backgroundColor: const Color(0xFF222222),
+                    body: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 16,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => Navigator.of(ctx).pop(),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.zero,
+                              ),
+                              icon: const Icon(
+                                Icons.arrow_back_rounded,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'back',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            const Spacer(),
+                            Center(
+                              child: Icon(
+                                Icons.help_rounded,
+                                color: Colors.white,
+                                size: 120,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            const Center(
+                              child: Text(
+                                'Listening Stats',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 30,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'All listening minutes, top artists, top albums, and play timestamps are tracked 100% locally on your device.',
+                              style: TextStyle(
+                                color: Color(0xFFBDBDBD),
+                                fontSize: 16,
+                                height: 1.45,
+                              ),
+                            ),
+                            const Spacer(),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ElevatedButton(
+                                onPressed: () => Navigator.of(ctx).pop(),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF2CA64B),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                    vertical: 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Got it',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               );
             },
