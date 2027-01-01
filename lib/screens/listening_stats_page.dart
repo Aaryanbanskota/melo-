@@ -4,6 +4,7 @@ import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
 import '../widgets/media_artwork.dart';
 import '../widgets/playlist_collage.dart';
+import '../widgets/premium_animations.dart';
 
 /// Lightweight Spotify-style Listening Stats & Analytics page.
 class ListeningStatsPage extends StatefulWidget {
@@ -360,8 +361,9 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (ctx) => Scaffold(
-                    backgroundColor: const Color(0xFF222222),
+                  builder: (ctx) => MeloSwipeDismissWrapper(
+                    child: Scaffold(
+                      backgroundColor: const Color(0xFF222222),
                     body: SafeArea(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -445,6 +447,7 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ),
               );

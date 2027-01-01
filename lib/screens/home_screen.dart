@@ -1085,6 +1085,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _goToAccountTab() {
+    setState(() => _tabIndex = 3);
+    _tabPageController.animateToPage(
+      3,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   void _openViewAccountPage() {
     final imported = _allDetectedMedia
         .where((e) => _importedPaths.contains(e.path))
@@ -1187,7 +1196,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onToggleLike: _toggleLike,
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
                   onRemoveFromHome: _removeFromImported,
-                  onOpenAccount: _openViewAccountPage,
+                  onOpenAccount: _goToAccountTab,
                   onOpenMenu: _openMenu,
                   onOpenImporter: _openDetectedMediaPage,
                   onOpenPlaylist: _openPlaylistPage,
@@ -1219,7 +1228,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onOpenGroup: _openGroupPage,
                   onCreatePlaylist: () => _createPlaylistDialog(),
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
-                  onOpenAccount: _openViewAccountPage,
+                  onOpenAccount: _goToAccountTab,
+                ),
+                ViewAccountPage(
+                  account: _account,
+                  storage: widget.storage,
+                  allMedia: importedItems.isNotEmpty
+                      ? importedItems
+                      : _allDetectedMedia,
+                  playCounts: _playCounts,
+                  playlistCount: _playlists.length,
+                  artistImages: _artistImages,
+                  isEmbeddedTab: true,
+                  onAccountUpdated: (updated) {
+                    if (mounted) setState(() => _account = updated);
+                  },
+                  onArtistImagesUpdated: (updated) {
+                    if (mounted) setState(() => _artistImages = updated);
+                  },
+                  onPlayItem: _playMedia,
+                  onOpenAnalytics: _openAnalyticsPage,
+                  onOpenArtistPage: _openArtistDetailPage,
                 ),
               ],
             ),
@@ -1240,16 +1269,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _tabIndex,
         onTap: (idx) {
-          if (idx == 3) {
-            _openViewAccountPage();
-          } else {
-            setState(() => _tabIndex = idx);
-            _tabPageController.animateToPage(
-              idx,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic,
-            );
-          }
+          setState(() => _tabIndex = idx);
+          _tabPageController.animateToPage(
+            idx,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          );
         },
         type: BottomNavigationBarType.fixed,
         backgroundColor: const Color(0xFF121212),

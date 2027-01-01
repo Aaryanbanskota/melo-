@@ -8,6 +8,7 @@ import '../services/local_account_storage.dart';
 import '../services/theme_accent.dart';
 import '../widgets/media_artwork.dart';
 import '../widgets/melo_cake_icon.dart';
+import '../widgets/premium_animations.dart';
 import '../widgets/profile_avatar.dart';
 
 /// Spotify-style Profile & Account page with:
@@ -30,6 +31,7 @@ class ViewAccountPage extends StatefulWidget {
     required this.onPlayItem,
     required this.onOpenAnalytics,
     this.onOpenArtistPage,
+    this.isEmbeddedTab = false,
   });
 
   final LocalAccount account;
@@ -43,6 +45,7 @@ class ViewAccountPage extends StatefulWidget {
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final VoidCallback onOpenAnalytics;
   final void Function(String artistName, List<MediaItem> items)? onOpenArtistPage;
+  final bool isEmbeddedTab;
 
   @override
   State<ViewAccountPage> createState() => _ViewAccountPageState();
@@ -165,8 +168,9 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
     // Page 1: Figma confirmation screen with exact cake icon
     final step1 = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (ctx) => Scaffold(
-          backgroundColor: const Color(0xFF222222),
+        builder: (ctx) => MeloSwipeDismissWrapper(
+          child: Scaffold(
+            backgroundColor: const Color(0xFF222222),
           body: SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -251,6 +255,7 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
             ),
           ),
         ),
+        ),
       ),
     );
     if (step1 != true || !mounted) return;
@@ -262,8 +267,9 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
     final step2 = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setPageState) => Scaffold(
-            backgroundColor: const Color(0xFF222222),
+          builder: (ctx, setPageState) => MeloSwipeDismissWrapper(
+            child: Scaffold(
+              backgroundColor: const Color(0xFF222222),
             body: SafeArea(
               child: Padding(
                 padding:
@@ -406,6 +412,7 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
                 ),
               ),
             ),
+            ),
           ),
         ),
       ),
@@ -454,8 +461,9 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
               });
             }
 
-            return Scaffold(
-              backgroundColor: const Color(0xFF222222),
+            return MeloSwipeDismissWrapper(
+              child: Scaffold(
+                backgroundColor: const Color(0xFF222222),
               body: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -637,6 +645,7 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
                   ),
                 ),
               ),
+              ),
             );
           },
         ),
@@ -793,46 +802,35 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
 
     return ValueListenableBuilder<Color>(
       valueListenable: meloAccentNotifier,
-      builder: (context, accent, _) => GestureDetector(
-        onHorizontalDragUpdate: (d) {
-          if (d.delta.dx > 0 || _dx > 0) {
-            setState(() => _dx = (_dx + d.delta.dx).clamp(0.0, 380.0));
-          }
-        },
-        onHorizontalDragEnd: (d) {
-          if (_dx > 95 || (d.primaryVelocity ?? 0) > 450) {
-            Navigator.of(context).pop();
-          } else {
-            setState(() => _dx = 0);
-          }
-        },
-        child: AnimatedContainer(
-          duration:
-              _dx == 0 ? const Duration(milliseconds: 200) : Duration.zero,
-          curve: Curves.easeOutCubic,
-          transform: Matrix4.translationValues(_dx, 0, 0),
-          child: Scaffold(
-            backgroundColor: const Color(0xFF121212),
-            body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            backgroundColor: const Color(0xFF3E3E3E),
-            foregroundColor: Colors.white,
-            pinned: true,
-            expandedHeight: 220,
-            flexibleSpace: FlexibleSpaceBar(
-              background: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xFF4A4A4A), Color(0xFF1E1E1E)],
-                  ),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 72, 20, 20),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
+      builder: (context, accent, _) {
+        final content = Scaffold(
+          backgroundColor: const Color(0xFF121212),
+          body: CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                automaticallyImplyLeading: !widget.isEmbeddedTab,
+                backgroundColor: const Color(0xFF3E3E3E),
+                foregroundColor: Colors.white,
+                pinned: true,
+                expandedHeight: 220,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF4A4A4A), Color(0xFF1E1E1E)],
+                      ),
+                    ),
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      widget.isEmbeddedTab ? 28 : 72,
+                      20,
+                      20,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
                     GestureDetector(
                       onTap: _pickProfilePicture,
                       child: Stack(
@@ -1191,12 +1189,35 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
                     ),
             ),
           ),
-          const SliverToBoxAdapter(child: SizedBox(height: 36)),
+          const SliverToBoxAdapter(child: SizedBox(height: 84)),
         ],
       ),
-      ),
-      ),
-      ),
+        );
+
+        if (widget.isEmbeddedTab) return content;
+
+        return GestureDetector(
+          onHorizontalDragUpdate: (d) {
+            if (d.delta.dx > 0 || _dx > 0) {
+              setState(() => _dx = (_dx + d.delta.dx).clamp(0.0, 380.0));
+            }
+          },
+          onHorizontalDragEnd: (d) {
+            if (_dx > 95 || (d.primaryVelocity ?? 0) > 450) {
+              Navigator.of(context).pop();
+            } else {
+              setState(() => _dx = 0);
+            }
+          },
+          child: AnimatedContainer(
+            duration:
+                _dx == 0 ? const Duration(milliseconds: 200) : Duration.zero,
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(_dx, 0, 0),
+            child: content,
+          ),
+        );
+      },
     );
   }
 }

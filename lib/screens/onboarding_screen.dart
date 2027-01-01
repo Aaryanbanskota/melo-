@@ -136,19 +136,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ProfileAvatar(imagePath: _profileImagePath, size: 42),
           const Spacer(),
           Row(
-            children: List.generate(2, (index) {
-              final active = index == _currentPage;
-              return AnimatedContainer(
+            children: [
+              _StageIconDot(
+                icon: Icons.person_rounded,
+                active: _currentPage == 0,
+                completed: _currentPage > 0,
+              ),
+              AnimatedContainer(
                 duration: const Duration(milliseconds: 220),
+                width: 24,
+                height: 2.5,
                 margin: const EdgeInsets.symmetric(horizontal: 4),
-                width: active ? 24 : 8,
-                height: 8,
                 decoration: BoxDecoration(
-                  color: active ? Colors.white : const Color(0xFF444444),
+                  color: _currentPage > 0
+                      ? const Color(0xFF1DB954)
+                      : const Color(0xFF444444),
                   borderRadius: BorderRadius.circular(999),
                 ),
-              );
-            }),
+              ),
+              _StageIconDot(
+                icon: Icons.cake_rounded,
+                active: _currentPage == 1,
+                completed: false,
+              ),
+            ],
           ),
         ],
       ),
@@ -444,6 +455,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _StageIconDot extends StatelessWidget {
+  const _StageIconDot({
+    required this.icon,
+    required this.active,
+    required this.completed,
+  });
+
+  final IconData icon;
+  final bool active;
+  final bool completed;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = completed
+        ? const Color(0xFF1DB954)
+        : active
+            ? Colors.white
+            : const Color(0xFF333333);
+    final fg = (completed || active) ? Colors.black : const Color(0xFF8E8E8E);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: Icon(icon, size: 15, color: fg),
     );
   }
 }

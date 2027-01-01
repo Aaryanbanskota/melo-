@@ -67,3 +67,71 @@ class _ScaleTapState extends State<ScaleTap> {
     );
   }
 }
+
+/// Reusable swipe-right or pull-down gesture wrapper to dismiss full-screen pages.
+class MeloSwipeDismissWrapper extends StatefulWidget {
+  const MeloSwipeDismissWrapper({
+    super.key,
+    required this.child,
+    this.onDismiss,
+  });
+
+  final Widget child;
+  final VoidCallback? onDismiss;
+
+  @override
+  State<MeloSwipeDismissWrapper> createState() =>
+      _MeloSwipeDismissWrapperState();
+}
+
+class _MeloSwipeDismissWrapperState extends State<MeloSwipeDismissWrapper> {
+  double _dx = 0;
+  double _dy = 0;
+
+  void _dismiss() {
+    if (widget.onDismiss != null) {
+      widget.onDismiss!();
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: (d) {
+        if (d.delta.dx > 0 || _dx > 0) {
+          setState(() => _dx = (_dx + d.delta.dx).clamp(0.0, 360.0));
+        }
+      },
+      onHorizontalDragEnd: (d) {
+        if (_dx > 85 || (d.primaryVelocity ?? 0) > 450) {
+          _dismiss();
+        } else {
+          setState(() => _dx = 0);
+        }
+      },
+      onVerticalDragUpdate: (d) {
+        if (d.delta.dy > 0 || _dy > 0) {
+          setState(() => _dy = (_dy + d.delta.dy).clamp(0.0, 360.0));
+        }
+      },
+      onVerticalDragEnd: (d) {
+        if (_dy > 95 || (d.primaryVelocity ?? 0) > 480) {
+          _dismiss();
+        } else {
+          setState(() => _dy = 0);
+        }
+      },
+      child: AnimatedContainer(
+        duration: (_dx == 0 && _dy == 0)
+            ? const Duration(milliseconds: 200)
+            : Duration.zero,
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(_dx, _dy, 0),
+        child: widget.child,
+      ),
+    );
+  }
+}

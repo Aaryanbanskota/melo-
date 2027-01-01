@@ -439,8 +439,9 @@ class _RescanMediaPageState extends State<_RescanMediaPage>
     final songs = widget.initialMedia.where((e) => e.isAudio).length;
     final videos = widget.initialMedia.where((e) => e.isVideo).length;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF222222),
+    return MeloSwipeDismissWrapper(
+      child: Scaffold(
+        backgroundColor: const Color(0xFF222222),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -545,6 +546,7 @@ class _RescanMediaPageState extends State<_RescanMediaPage>
             ],
           ),
         ),
+      ),
       ),
     );
   }
