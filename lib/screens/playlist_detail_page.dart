@@ -59,6 +59,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   final Set<String> _selectedPaths = {};
   double _dx = 0;
   double _dy = 0;
+  double _bannerPull = 0;
 
   @override
   void initState() {
@@ -659,30 +660,35 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                     child: GestureDetector(
                       onTap:
                           widget.onUpdateCover != null ? _openCoverEditor : null,
-                      child: Stack(
-                        alignment: Alignment.bottomRight,
-                        children: [
-                          PlaylistCollage(
-                            items: _items,
-                            customCoverPath: _customCoverPath,
-                            size: 168,
-                            borderRadius: 12,
-                          ),
-                          if (widget.onUpdateCover != null)
-                            Container(
-                              margin: const EdgeInsets.all(6),
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.72),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.edit_rounded,
-                                color: Colors.white,
-                                size: 16,
-                              ),
-                            ),
-                        ],
+                      onVerticalDragUpdate: widget.onUpdateCover == null
+                          ? null
+                          : (d) {
+                              if (d.delta.dy > 0 || _bannerPull > 0) {
+                                setState(() {
+                                  _bannerPull = (_bannerPull + d.delta.dy)
+                                      .clamp(0.0, 110.0);
+                                });
+                              }
+                            },
+                      onVerticalDragEnd: widget.onUpdateCover == null
+                          ? null
+                          : (d) {
+                              final vel = d.primaryVelocity ?? 0;
+                              final shouldOpen = _bannerPull > 45 || vel > 320;
+                              setState(() => _bannerPull = 0);
+                              if (shouldOpen) _openCoverEditor();
+                            },
+                      child: AnimatedContainer(
+                        duration: _bannerPull == 0
+                            ? const Duration(milliseconds: 180)
+                            : Duration.zero,
+                        transform: Matrix4.translationValues(0, _bannerPull, 0),
+                        child: PlaylistCollage(
+                          items: _items,
+                          customCoverPath: _customCoverPath,
+                          size: 168,
+                          borderRadius: 12,
+                        ),
                       ),
                     ),
                   ),
@@ -1003,6 +1009,7 @@ class _PlaylistCoverEditorPage extends StatefulWidget {
 
 class _PlaylistCoverEditorPageState extends State<_PlaylistCoverEditorPage> {
   String? _coverPath;
+  double _dy = 0;
 
   @override
   void initState() {
@@ -1043,8 +1050,28 @@ class _PlaylistCoverEditorPageState extends State<_PlaylistCoverEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (d) {
+        setState(() {
+          _dy = (_dy + d.delta.dy).clamp(-280.0, 280.0);
+        });
+      },
+      onVerticalDragEnd: (d) {
+        final vel = d.primaryVelocity ?? 0;
+        if (_dy.abs() > 80 || vel.abs() > 450) {
+          Navigator.of(context).pop(_CoverEditResult(_coverPath));
+        } else {
+          setState(() => _dy = 0);
+        }
+      },
+      child: AnimatedContainer(
+        duration:
+            _dy == 0 ? const Duration(milliseconds: 200) : Duration.zero,
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(0, _dy, 0),
+        child: Scaffold(
+          body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -1116,6 +1143,8 @@ class _PlaylistCoverEditorPageState extends State<_PlaylistCoverEditorPage> {
               const Spacer(flex: 2),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );

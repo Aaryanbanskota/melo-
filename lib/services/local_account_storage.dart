@@ -455,10 +455,13 @@ class LocalAccountStorage {
           ((allAlbums[item.album] as num?)?.toInt() ?? 0) + 1;
       data['albums'] = allAlbums;
 
-      // Append to compact capped recent listening log (max 40 entries)
+      // Append to compact capped recent listening log (max 20 entries, max 30 days)
+      final cutoffMs =
+          now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
       final history = List<Map<String, dynamic>>.from(
         (data['history'] as List? ?? [])
-            .map((e) => Map<String, dynamic>.from(e as Map)),
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .where((e) => ((e['ts'] as num?)?.toInt() ?? 0) >= cutoffMs),
       );
       history.insert(0, {
         'path': item.path,
@@ -467,30 +470,48 @@ class LocalAccountStorage {
         'album': item.album,
         'ts': now.millisecondsSinceEpoch,
       });
-      if (history.length > 40) history.removeRange(40, history.length);
+      if (history.length > 20) history.removeRange(20, history.length);
       data['history'] = history;
     }
 
     weeks[wk] = weekMap;
-    // Keep up to 12 most recent weeks so storage stays tiny
-    if (weeks.length > 12) {
-      final sortedKeys = weeks.keys.toList()..sort();
-      while (sortedKeys.length > 12) {
-        weeks.remove(sortedKeys.removeAt(0));
-      }
-    }
+    // Auto-prune weeks older than 30 days so storage stays tiny and fast
+    final weekCutoff = now.subtract(const Duration(days: 30));
+    weeks.removeWhere((k, _) {
+      final parsed = DateTime.tryParse(k);
+      return parsed != null && parsed.isBefore(weekCutoff);
+    });
     data['weeks'] = weeks;
 
     await prefs.setString(_keyListeningAnalytics, jsonEncode(data));
   }
 
-  /// Loads compact listening analytics map for the Analytics / Listening stats page.
+  /// Loads compact listening analytics map, pruning entries older than 30 days.
   Future<Map<String, dynamic>> loadListeningAnalytics() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_keyListeningAnalytics);
     if (raw == null || raw.isEmpty) return {};
     try {
-      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final data = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final now = DateTime.now();
+      final weekCutoff = now.subtract(const Duration(days: 30));
+      final cutoffMs = weekCutoff.millisecondsSinceEpoch;
+
+      final weeks = Map<String, dynamic>.from(data['weeks'] as Map? ?? {});
+      weeks.removeWhere((k, _) {
+        final parsed = DateTime.tryParse(k);
+        return parsed != null && parsed.isBefore(weekCutoff);
+      });
+      data['weeks'] = weeks;
+
+      final history = (data['history'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .where((e) => ((e['ts'] as num?)?.toInt() ?? 0) >= cutoffMs)
+          .take(20)
+          .toList();
+      data['history'] = history;
+      return data;
     } catch (_) {
       return {};
     }

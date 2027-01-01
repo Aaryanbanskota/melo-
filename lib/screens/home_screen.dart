@@ -57,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _accentColorValue = 0xFF1DB954;
   bool _isScanning = false;
   bool _promptShowing = false;
+  bool _nowPlayingOpen = false;
 
   @override
   void initState() {
@@ -322,102 +323,150 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final name = await showDialog<String>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.88),
-      builder: (ctx) => Dialog.fullscreen(
-        backgroundColor: const Color(0xFF2E2E2E),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text(
-                  'Give your playlist a name',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
+      builder: (ctx) {
+        var dx = 0.0;
+        var dy = 0.0;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragUpdate: (d) {
+              setDialogState(() {
+                dy = (dy + d.delta.dy).clamp(-260.0, 260.0);
+              });
+            },
+            onVerticalDragEnd: (d) {
+              final vel = d.primaryVelocity ?? 0;
+              if (dy.abs() > 85 || vel.abs() > 480) {
+                Navigator.of(ctx).pop();
+              } else {
+                setDialogState(() => dy = 0);
+              }
+            },
+            onHorizontalDragUpdate: (d) {
+              setDialogState(() {
+                dx = (dx + d.delta.dx).clamp(-260.0, 260.0);
+              });
+            },
+            onHorizontalDragEnd: (d) {
+              final vel = d.primaryVelocity ?? 0;
+              if (dx.abs() > 85 || vel.abs() > 480) {
+                Navigator.of(ctx).pop();
+              } else {
+                setDialogState(() => dx = 0);
+              }
+            },
+            child: AnimatedContainer(
+              duration: (dx == 0 && dy == 0)
+                  ? const Duration(milliseconds: 200)
+                  : Duration.zero,
+              curve: Curves.easeOutCubic,
+              transform: Matrix4.translationValues(dx, dy, 0),
+              child: Dialog.fullscreen(
+                backgroundColor: const Color(0xFF2E2E2E),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text(
+                          'Give your playlist a name',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        TextField(
+                          controller: ctrl,
+                          autofocus: true,
+                          maxLength: 50,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          cursorColor: const Color(0xFF1ED760),
+                          decoration: const InputDecoration(
+                            counterText: '',
+                            hintText: 'My playlist',
+                            hintStyle: TextStyle(color: Color(0xFF8E8E8E)),
+                            enabledBorder: UnderlineInputBorder(
+                              borderSide: BorderSide(color: Color(0xFF7A7A7A)),
+                            ),
+                            focusedBorder: UnderlineInputBorder(
+                              borderSide: BorderSide(
+                                color: Colors.white,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                          onSubmitted: (val) =>
+                              Navigator.of(ctx).pop(val.trim()),
+                        ),
+                        const SizedBox(height: 36),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            OutlinedButton(
+                              onPressed: () => Navigator.of(ctx).pop(),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side:
+                                    const BorderSide(color: Color(0xFF7A7A7A)),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 28,
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            ElevatedButton(
+                              onPressed: () =>
+                                  Navigator.of(ctx).pop(ctrl.text.trim()),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF1ED760),
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 30,
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              child: const Text(
+                                'Create',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 28),
-                TextField(
-                  controller: ctrl,
-                  autofocus: true,
-                  maxLength: 50,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                  ),
-                  cursorColor: const Color(0xFF1ED760),
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: 'My playlist',
-                    hintStyle: TextStyle(color: Color(0xFF8E8E8E)),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: Color(0xFF7A7A7A)),
-                    ),
-                    focusedBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: Colors.white, width: 1.5),
-                    ),
-                  ),
-                  onSubmitted: (val) => Navigator.of(ctx).pop(val.trim()),
-                ),
-                const SizedBox(height: 36),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Color(0xFF7A7A7A)),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 28,
-                          vertical: 14,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                      child: const Text(
-                        'Cancel',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    ElevatedButton(
-                      onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1ED760),
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 30,
-                          vertical: 14,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                      child: const Text(
-                        'Create',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
     ctrl.dispose();
 
@@ -718,7 +767,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openNowPlaying() {
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (_nowPlayingOpen || !mounted) return;
+    _nowPlayingOpen = true;
     Navigator.of(context).push(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 280),
@@ -742,7 +792,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           return SlideTransition(position: offset, child: child);
         },
       ),
-    );
+    ).whenComplete(() => _nowPlayingOpen = false);
   }
 
   Widget _buildMiniPlayer() {
@@ -921,7 +971,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           storage: widget.storage,
           allMedia: imported.isNotEmpty ? imported : _allDetectedMedia,
           artistImages: _artistImages,
-          onPlayItem: _playMedia,
+          onPlayItem: (item, queue) =>
+              _playMedia(item, queue, openDetail: true),
+          onOpenArtistGroup: _openGroupPage,
           miniPlayer: _buildMiniPlayer(),
         ),
       ),

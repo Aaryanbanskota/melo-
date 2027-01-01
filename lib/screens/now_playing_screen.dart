@@ -41,6 +41,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   DeviceAudioStatus? _deviceStatus;
   double _dragOffset = 0;
   bool _showLikeBurst = false;
+  int _likeBurstSeq = 0;
   PageController? _coverPageController;
   int _lastSyncedIndex = -1;
   Color _glowColor = const Color(0xFF1DB954);
@@ -195,9 +196,12 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     if (!widget.likedPathsNotifier.value.contains(item.path)) {
       widget.onToggleLike(item);
     }
+    final seq = ++_likeBurstSeq;
     setState(() => _showLikeBurst = true);
-    Future<void>.delayed(const Duration(milliseconds: 650), () {
-      if (mounted) setState(() => _showLikeBurst = false);
+    Future<void>.delayed(const Duration(milliseconds: 780), () {
+      if (mounted && _likeBurstSeq == seq) {
+        setState(() => _showLikeBurst = false);
+      }
     });
   }
 
@@ -1185,18 +1189,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         size: 268,
                         borderRadius: 16,
                       ),
-                    if (isCurrent)
-                      IgnorePointer(
-                        child: AnimatedOpacity(
-                          opacity: _showLikeBurst ? 1.0 : 0.0,
-                          duration: const Duration(milliseconds: 200),
-                          child: const Icon(
-                            Icons.favorite_rounded,
-                            color: Color(0xFF1DB954),
-                            size: 84,
-                          ),
-                        ),
-                      ),
+                    if (isCurrent && _showLikeBurst)
+                      _DoubleHeartBurst(key: ValueKey(_likeBurstSeq)),
                   ],
                 ),
               ),
@@ -1288,8 +1282,88 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 ),
               ],
             ),
+            if (_showLikeBurst)
+              Center(child: _DoubleHeartBurst(key: ValueKey(_likeBurstSeq))),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// YouTube/Instagram-style double-heart pop animation on double-tap like.
+class _DoubleHeartBurst extends StatelessWidget {
+  const _DoubleHeartBurst({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.0, end: 1.0),
+        duration: const Duration(milliseconds: 760),
+        curve: Curves.easeOutCubic,
+        builder: (_, t, _) {
+          final popScale = t < 0.35
+              ? (0.4 + (t / 0.35) * 0.8)
+              : (t < 0.55 ? 1.2 - ((t - 0.35) / 0.2) * 0.2 : 1.0);
+          final fade = t < 0.65 ? 1.0 : (1.0 - (t - 0.65) / 0.35).clamp(0.0, 1.0);
+          final ringScale = 0.6 + t * 1.1;
+          final ringOpacity = (1.0 - t).clamp(0.0, 0.55);
+
+          return Opacity(
+            opacity: fade,
+            child: SizedBox(
+              width: 150,
+              height: 150,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Transform.scale(
+                    scale: ringScale,
+                    child: Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFFF3B5C)
+                              .withValues(alpha: ringOpacity),
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: Offset(24 * t, -34 * t),
+                    child: Transform.rotate(
+                      angle: 0.28,
+                      child: Transform.scale(
+                        scale: (popScale * 0.68).clamp(0.0, 1.2),
+                        child: Icon(
+                          Icons.favorite_rounded,
+                          color: const Color(0xFF1DB954)
+                              .withValues(alpha: 0.92),
+                          size: 62,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Transform.rotate(
+                    angle: -0.14 * (1 - t),
+                    child: Transform.scale(
+                      scale: popScale,
+                      child: const Icon(
+                        Icons.favorite_rounded,
+                        color: Color(0xFFFF3B5C),
+                        size: 86,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -31,7 +31,7 @@ class AccountMenuSheet extends StatefulWidget {
   final VoidCallback onOpenViewAccount;
   final VoidCallback onOpenAnalytics;
   final VoidCallback onOpenDetectedMedia;
-  final VoidCallback onRescanMedia;
+  final Future<void> Function() onRescanMedia;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final ValueChanged<bool> onToggleShowAllInLibrary;
   final VoidCallback onLogout;
@@ -42,6 +42,9 @@ class AccountMenuSheet extends StatefulWidget {
 
 class _AccountMenuSheetState extends State<AccountMenuSheet> {
   late bool _showAll;
+  late int _accentColorValue;
+  bool _isRescanning = false;
+  String? _rescanStatus;
   double _dx = 0;
   double _dy = 0;
 
@@ -49,6 +52,24 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
   void initState() {
     super.initState();
     _showAll = widget.showAllInLibrary;
+    _accentColorValue = widget.accentColorValue;
+  }
+
+  Future<void> _handleRescan() async {
+    if (_isRescanning) return;
+    setState(() {
+      _isRescanning = true;
+      _rescanStatus = 'Scanning device folders...';
+    });
+    await widget.onRescanMedia();
+    if (!mounted) return;
+    setState(() {
+      _isRescanning = false;
+      _rescanStatus = 'Media scan complete';
+    });
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _rescanStatus = null);
+    });
   }
 
   Future<void> _confirmLogout() async {
@@ -196,13 +217,68 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                 widget.onOpenDetectedMedia();
               },
             ),
-            _MenuRow(
-              label: 'Rescan Device Media',
-              trailingIcon: Icons.refresh_rounded,
-              onTap: () {
-                Navigator.of(context).pop();
-                widget.onRescanMedia();
-              },
+            InkWell(
+              onTap: _handleRescan,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          _isRescanning
+                              ? 'Scanning Device Media...'
+                              : 'Rescan Device Media',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        if (_isRescanning)
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Color(_accentColorValue),
+                            ),
+                          )
+                        else
+                          const Icon(
+                            Icons.refresh_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                    if (_isRescanning) ...[
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          minHeight: 3,
+                          backgroundColor: const Color(0xFF282828),
+                          color: Color(_accentColorValue),
+                        ),
+                      ),
+                    ] else if (_rescanStatus != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _rescanStatus!,
+                        style: TextStyle(
+                          color: Color(_accentColorValue),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -219,14 +295,14 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                 style: TextStyle(color: Color(0xFF8E8E8E), fontSize: 12),
               ),
               value: _showAll,
-              activeThumbColor: const Color(0xFF1DB954),
+              activeThumbColor: Color(_accentColorValue),
               onChanged: (val) {
                 setState(() => _showAll = val);
                 widget.onToggleShowAllInLibrary(val);
               },
             ),
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+              padding: EdgeInsets.only(top: 8, bottom: 2),
               child: Text(
                 'Theme Accent Color',
                 style: TextStyle(
@@ -234,6 +310,13 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Accent color for buttons, sliders, and active highlights',
+                style: TextStyle(color: Color(0xFF7A7A7A), fontSize: 11.5),
               ),
             ),
             Row(
@@ -244,11 +327,14 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                 0xFF9C27B0, // Royal Purple
                 0xFFFFB300, // Gold
               ].map((argb) {
-                final selected = widget.accentColorValue == argb;
+                final selected = _accentColorValue == argb;
                 return Padding(
                   padding: const EdgeInsets.only(right: 12, bottom: 8),
                   child: GestureDetector(
-                    onTap: () => widget.onAccentColorChanged(argb),
+                    onTap: () {
+                      setState(() => _accentColorValue = argb);
+                      widget.onAccentColorChanged(argb);
+                    },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
                       width: 30,

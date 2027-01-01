@@ -13,6 +13,7 @@ class ListeningStatsPage extends StatefulWidget {
     required this.allMedia,
     required this.artistImages,
     required this.onPlayItem,
+    required this.onOpenArtistGroup,
     this.miniPlayer,
   });
 
@@ -20,6 +21,7 @@ class ListeningStatsPage extends StatefulWidget {
   final List<MediaItem> allMedia;
   final Map<String, String> artistImages;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
+  final void Function(String title, List<MediaItem> items) onOpenArtistGroup;
   final Widget? miniPlayer;
 
   @override
@@ -96,6 +98,24 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
     return (bestKey, bestCount);
   }
 
+  String _topMediaLabel(MediaItem? item) {
+    if (item == null) return 'Top song';
+    if (item.extension.toLowerCase() == 'gif') return 'Top GIF';
+    if (item.isVideo) return 'Top video';
+    return 'Top song';
+  }
+
+  void _openArtist(String artistName) {
+    final matches = widget.allMedia
+        .where((m) => m.artist.toLowerCase() == artistName.toLowerCase())
+        .toList();
+    if (matches.isNotEmpty) {
+      widget.onOpenArtistGroup(artistName, matches);
+    } else if (widget.allMedia.isNotEmpty) {
+      widget.onOpenArtistGroup(artistName, widget.allMedia);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -141,11 +161,11 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
         ? ((topAlbumEntry.$2 / totalAlbumPlays) * 100).round()
         : 0;
 
-    // Past 4 weeks
-    final pastMondays = List.generate(
-      4,
-      (i) => thisMonday.subtract(Duration(days: 7 * (i + 1))),
-    );
+    // Only show past weeks that actually have recorded listening data
+    final pastWeekKeys = weeks.keys
+        .where((k) => k != thisWeekKey)
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
 
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
@@ -223,6 +243,9 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                       child: Column(
                         children: [
                           _StatCard(
+                            onTap: topArtistEntry == null
+                                ? null
+                                : () => _openArtist(topArtistEntry.$1),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -256,17 +279,17 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Row(
+                                Row(
                                   children: [
                                     Text(
-                                      'Top song',
-                                      style: TextStyle(
+                                      _topMediaLabel(topSongItem),
+                                      style: const TextStyle(
                                         color: Color(0xFFBDBDBD),
                                         fontSize: 12.5,
                                       ),
                                     ),
-                                    Spacer(),
-                                    Icon(
+                                    const Spacer(),
+                                    const Icon(
                                       Icons.chevron_right_rounded,
                                       color: Color(0xFF9E9E9E),
                                       size: 18,
@@ -319,6 +342,9 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                       child: Column(
                         children: [
                           _StatCard(
+                            onTap: topArtistEntry == null
+                                ? null
+                                : () => _openArtist(topArtistEntry.$1),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -507,88 +533,88 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                const Text(
-                  'Past weeks',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
+                if (pastWeekKeys.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Past weeks',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                ...pastMondays.map((monday) {
-                  final key = LocalAccountStorage.weekKeyFor(monday);
-                  final wkMap =
-                      (weeks[key] as Map?)?.cast<String, dynamic>();
-                  final wkTopSong = _topEntry(
-                    (wkMap?['tracks'] as Map?)?.cast<String, dynamic>(),
-                  );
-                  final wkTopArtist = _topEntry(
-                    (wkMap?['artists'] as Map?)?.cast<String, dynamic>(),
-                  );
-                  final songItem =
-                      wkTopSong != null ? mediaByPath[wkTopSong.$1] : null;
-                  final hasStats = songItem != null || wkTopArtist != null;
+                  const SizedBox(height: 10),
+                  ...pastWeekKeys.map((key) {
+                    final monday = DateTime.tryParse(key);
+                    if (monday == null) return const SizedBox.shrink();
+                    final wkMap =
+                        (weeks[key] as Map?)?.cast<String, dynamic>();
+                    final wkTopSong = _topEntry(
+                      (wkMap?['tracks'] as Map?)?.cast<String, dynamic>(),
+                    );
+                    final wkTopArtist = _topEntry(
+                      (wkMap?['artists'] as Map?)?.cast<String, dynamic>(),
+                    );
+                    final songItem =
+                        wkTopSong != null ? mediaByPath[wkTopSong.$1] : null;
+                    if (songItem == null && wkTopArtist == null) {
+                      return const SizedBox.shrink();
+                    }
 
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A1A1A),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: ListTile(
-                      leading: songItem != null
-                          ? MediaArtwork(
-                              item: songItem,
-                              size: 46,
-                              borderRadius: 6,
-                            )
-                          : Container(
-                              width: 46,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF282828),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Icon(
-                                Icons.music_note_rounded,
-                                color: Color(0xFF6E6E6E),
-                              ),
-                            ),
-                      title: Text(
-                        _formatWeekRange(monday, includeYear: false),
-                        style: TextStyle(
-                          color: hasStats
-                              ? Colors.white
-                              : const Color(0xFF7A7A7A),
-                          fontWeight: FontWeight.w800,
-                        ),
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1A1A1A),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      subtitle: Text(
-                        songItem != null
-                            ? '${songItem.title} • ${wkTopSong!.$2} plays'
-                            : wkTopArtist != null
-                                ? '${wkTopArtist.$1} • Top artist'
-                                : 'No listening stats for this week',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: hasStats
-                              ? const Color(0xFFBDBDBD)
-                              : const Color(0xFF6E6E6E),
-                          fontSize: 13,
+                      child: ListTile(
+                        leading: songItem != null
+                            ? MediaArtwork(
+                                item: songItem,
+                                size: 46,
+                                borderRadius: 6,
+                              )
+                            : Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF282828),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Icon(
+                                  Icons.music_note_rounded,
+                                  color: Color(0xFF1DB954),
+                                ),
+                              ),
+                        title: Text(
+                          _formatWeekRange(monday, includeYear: false),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
+                        subtitle: Text(
+                          songItem != null
+                              ? '${songItem.title} • ${wkTopSong!.$2} plays'
+                              : '${wkTopArtist!.$1} • Top artist',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFBDBDBD),
+                            fontSize: 13,
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Color(0xFF9E9E9E),
+                        ),
+                        onTap: songItem != null
+                            ? () => widget.onPlayItem(songItem, [songItem])
+                            : () => _openArtist(wkTopArtist!.$1),
                       ),
-                      trailing: hasStats
-                          ? const Icon(
-                              Icons.chevron_right_rounded,
-                              color: Color(0xFF9E9E9E),
-                            )
-                          : null,
-                    ),
-                  );
-                }),
+                    );
+                  }),
+                ],
                 if (history.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   const Text(
