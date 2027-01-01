@@ -1085,6 +1085,375 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _createAlbumFlow() async {
+    final nameCtrl = TextEditingController();
+    final albumName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        title: const Text(
+          'Create Album',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          maxLength: 50,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            counterText: '',
+            hintText: 'Album name',
+            hintStyle: TextStyle(color: Color(0xFF8E8E8E)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Color(_accentColorValue),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Next'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (albumName == null || albumName.isEmpty || !mounted) return;
+
+    final picked = await _pickMediaForTagUpdate(
+      title: 'Add songs to "$albumName"',
+    );
+    if (picked == null || picked.isEmpty) return;
+
+    final pickedPaths = picked.map((e) => e.path).toSet();
+    for (final item in picked) {
+      await widget.storage.saveCustomTag(
+        path: item.path,
+        title: item.title,
+        artist: item.artist,
+        album: albumName,
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _allDetectedMedia = _allDetectedMedia
+          .map(
+            (e) => pickedPaths.contains(e.path)
+                ? e.copyWith(album: albumName)
+                : e,
+          )
+          .toList();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Created album "$albumName" (${picked.length} items)'),
+      ),
+    );
+  }
+
+  Future<void> _createCreatorFlow() async {
+    final nameCtrl = TextEditingController();
+    final creatorName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        title: const Text(
+          'Create Creator',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          maxLength: 50,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            counterText: '',
+            hintText: 'Creator / Artist name',
+            hintStyle: TextStyle(color: Color(0xFF8E8E8E)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Color(_accentColorValue),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Next'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (creatorName == null || creatorName.isEmpty || !mounted) return;
+
+    final picked = await _pickMediaForTagUpdate(
+      title: 'Assign songs to $creatorName',
+    );
+    if (picked != null && picked.isNotEmpty) {
+      final pickedPaths = picked.map((e) => e.path).toSet();
+      for (final item in picked) {
+        await widget.storage.saveCustomTag(
+          path: item.path,
+          title: item.title,
+          artist: creatorName,
+          album: item.album,
+        );
+      }
+      if (mounted) {
+        setState(() {
+          _allDetectedMedia = _allDetectedMedia
+              .map(
+                (e) => pickedPaths.contains(e.path)
+                    ? e.copyWith(artist: creatorName)
+                    : e,
+              )
+              .toList();
+        });
+      }
+    }
+    if (!mounted) return;
+    final creatorItems = _allDetectedMedia
+        .where((e) => e.artist.toLowerCase() == creatorName.toLowerCase())
+        .toList();
+    _openArtistDetailPage(creatorName, creatorItems);
+  }
+
+  Future<List<MediaItem>?> _pickMediaForTagUpdate({required String title}) {
+    final source = _allDetectedMedia
+        .where((e) => _importedPaths.contains(e.path))
+        .toList();
+    final pool = source.isNotEmpty ? source : _allDetectedMedia;
+    return showModalBottomSheet<List<MediaItem>>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        final chosen = <String>{};
+        var query = '';
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final filtered = query.isEmpty
+                ? pool
+                : pool.where((e) {
+                    final q = query.toLowerCase();
+                    return e.title.toLowerCase().contains(q) ||
+                        e.artist.toLowerCase().contains(q);
+                  }).toList();
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.sizeOf(ctx).height * 0.72,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          ElevatedButton(
+                            onPressed: chosen.isEmpty
+                                ? null
+                                : () => Navigator.of(ctx).pop(
+                                      pool
+                                          .where((e) => chosen.contains(e.path))
+                                          .toList(),
+                                    ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Color(_accentColorValue),
+                              foregroundColor: Colors.black,
+                            ),
+                            child: Text('Done (${chosen.length})'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      child: TextField(
+                        onChanged: (v) =>
+                            setModalState(() => query = v.trim()),
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Search songs or videos...',
+                          hintStyle: const TextStyle(color: Color(0xFF8E8E8E)),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: Color(0xFF8E8E8E),
+                          ),
+                          filled: true,
+                          fillColor: const Color(0xFF282828),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: filtered.length,
+                        itemBuilder: (_, i) {
+                          final item = filtered[i];
+                          final checked = chosen.contains(item.path);
+                          return CheckboxListTile(
+                            value: checked,
+                            activeColor: Color(_accentColorValue),
+                            checkColor: Colors.black,
+                            title: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            subtitle: Text(
+                              '${item.artist} • ${item.album}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Color(0xFF9E9E9E)),
+                            ),
+                            onChanged: (v) {
+                              setModalState(() {
+                                if (v == true) {
+                                  chosen.add(item.path);
+                                } else {
+                                  chosen.remove(item.path);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _openOrganizePlaylistsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Organize Playlists',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (_playlists.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'No playlists yet.',
+                      style: TextStyle(color: Color(0xFF9E9E9E)),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: _playlists.length,
+                      itemBuilder: (_, i) {
+                        final pl = _playlists[i];
+                        return ListTile(
+                          leading: Icon(
+                            pl.isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.folder_rounded,
+                            color: pl.isPinned
+                                ? Color(_accentColorValue)
+                                : Colors.white,
+                          ),
+                          title: Text(
+                            pl.name,
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                          subtitle: Text(
+                            '${pl.itemPaths.length} items',
+                            style: const TextStyle(color: Color(0xFF9E9E9E)),
+                          ),
+                          trailing: IconButton(
+                            tooltip: pl.isPinned ? 'Unpin' : 'Pin to top',
+                            icon: Icon(
+                              pl.isPinned
+                                  ? Icons.push_pin_rounded
+                                  : Icons.push_pin_outlined,
+                              color: pl.isPinned
+                                  ? Color(_accentColorValue)
+                                  : const Color(0xFF9E9E9E),
+                            ),
+                            onPressed: () async {
+                              final updated = _playlists
+                                  .map(
+                                    (e) => e.id == pl.id
+                                        ? e.copyWith(isPinned: !e.isPinned)
+                                        : e,
+                                  )
+                                  .toList()
+                                ..sort(
+                                  (a, b) => (b.isPinned ? 1 : 0)
+                                      .compareTo(a.isPinned ? 1 : 0),
+                                );
+                              setState(() => _playlists = updated);
+                              setModalState(() {});
+                              await widget.storage.savePlaylists(updated);
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _goToAccountTab() {
     setState(() => _tabIndex = 3);
     _tabPageController.animateToPage(
@@ -1116,6 +1485,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onPlayItem: _playMedia,
           onOpenAnalytics: _openAnalyticsPage,
           onOpenArtistPage: _openArtistDetailPage,
+          onOpenSettings: _openMenu,
         ),
       ),
     );
@@ -1227,6 +1597,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onDeletePlaylist: _deletePlaylist,
                   onOpenGroup: _openGroupPage,
                   onCreatePlaylist: () => _createPlaylistDialog(),
+                  onCreateAlbum: _createAlbumFlow,
+                  onCreateCreator: _createCreatorFlow,
+                  onOrganizePlaylists: _openOrganizePlaylistsSheet,
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
                   onOpenAccount: _goToAccountTab,
                 ),
@@ -1249,6 +1622,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onPlayItem: _playMedia,
                   onOpenAnalytics: _openAnalyticsPage,
                   onOpenArtistPage: _openArtistDetailPage,
+                  onOpenSettings: _openMenu,
                 ),
               ],
             ),

@@ -31,6 +31,7 @@ class ViewAccountPage extends StatefulWidget {
     required this.onPlayItem,
     required this.onOpenAnalytics,
     this.onOpenArtistPage,
+    this.onOpenSettings,
     this.isEmbeddedTab = false,
   });
 
@@ -45,6 +46,7 @@ class ViewAccountPage extends StatefulWidget {
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final VoidCallback onOpenAnalytics;
   final void Function(String artistName, List<MediaItem> items)? onOpenArtistPage;
+  final VoidCallback? onOpenSettings;
   final bool isEmbeddedTab;
 
   @override
@@ -813,6 +815,18 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
                 foregroundColor: Colors.white,
                 pinned: true,
                 expandedHeight: 220,
+                actions: [
+                  if (widget.onOpenSettings != null)
+                    IconButton(
+                      tooltip: 'Settings',
+                      onPressed: widget.onOpenSettings,
+                      icon: const Icon(
+                        Icons.settings_outlined,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                ],
                 flexibleSpace: FlexibleSpaceBar(
                   background: Container(
                     decoration: const BoxDecoration(

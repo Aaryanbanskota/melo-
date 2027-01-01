@@ -452,13 +452,15 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                                           ? (v) => setState(() => _scrubMs = v)
                                           : null,
                                       onChangeEnd: durMs > 0
-                                          ? (v) {
-                                              setState(() => _scrubMs = null);
-                                              widget.controller.seek(
+                                          ? (v) async {
+                                              await widget.controller.seek(
                                                 Duration(
                                                   milliseconds: v.round(),
                                                 ),
                                               );
+                                              if (mounted) {
+                                                setState(() => _scrubMs = null);
+                                              }
                                             }
                                           : null,
                                     ),

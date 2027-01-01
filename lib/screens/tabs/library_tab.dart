@@ -23,6 +23,9 @@ class LibraryTab extends StatefulWidget {
     required this.onDeletePlaylist,
     required this.onOpenGroup,
     required this.onCreatePlaylist,
+    this.onCreateAlbum,
+    this.onCreateCreator,
+    this.onOrganizePlaylists,
     required this.onAddToPlaylist,
     required this.onOpenAccount,
   });
@@ -40,6 +43,9 @@ class LibraryTab extends StatefulWidget {
   final void Function(MediaPlaylist playlist) onDeletePlaylist;
   final void Function(String title, List<MediaItem> items) onOpenGroup;
   final VoidCallback onCreatePlaylist;
+  final VoidCallback? onCreateAlbum;
+  final VoidCallback? onCreateCreator;
+  final VoidCallback? onOrganizePlaylists;
   final void Function(MediaItem item) onAddToPlaylist;
   final VoidCallback onOpenAccount;
 
@@ -59,6 +65,122 @@ class _LibraryTabState extends State<LibraryTab> {
       map.putIfAbsent(k, () => []).add(item);
     }
     return map;
+  }
+
+  void _openCreateMenuSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFF282828),
+                  child: Icon(Icons.queue_music_rounded, color: Colors.white),
+                ),
+                title: const Text(
+                  'Create Playlist',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Build a playlist with songs or videos',
+                  style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12.5),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  widget.onCreatePlaylist();
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFF282828),
+                  child: Icon(
+                    Icons.create_new_folder_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+                title: const Text(
+                  'Organize Playlists',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Manage folders and pin your playlists',
+                  style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12.5),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  if (widget.onOrganizePlaylists != null) {
+                    widget.onOrganizePlaylists!();
+                  } else {
+                    setState(() => _groupMode = 'Folders');
+                  }
+                },
+              ),
+              if (widget.onCreateAlbum != null)
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFF282828),
+                    child: Icon(Icons.album_rounded, color: Colors.white),
+                  ),
+                  title: const Text(
+                    'Create Album',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Create your own album and add songs to it',
+                    style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12.5),
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    widget.onCreateAlbum!();
+                  },
+                ),
+              if (widget.onCreateCreator != null)
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFF282828),
+                    child: Icon(
+                      Icons.person_add_alt_1_rounded,
+                      color: Colors.white,
+                    ),
+                  ),
+                  title: const Text(
+                    'Create Creator',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Create an artist profile and assign songs',
+                    style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12.5),
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    widget.onCreateCreator!();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -100,8 +222,8 @@ class _LibraryTabState extends State<LibraryTab> {
                 ),
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Create playlist',
-                  onPressed: widget.onCreatePlaylist,
+                  tooltip: 'Create or organize',
+                  onPressed: _openCreateMenuSheet,
                   icon: const Icon(
                     Icons.add_rounded,
                     color: Colors.white,

@@ -60,6 +60,7 @@ class PlaybackController extends ChangeNotifier {
   bool _isPlaying = false;
   bool _hasActiveBackend = false;
   bool _isPreviewOnly = false;
+  bool _isSeekingMobile = false;
   Duration _duration = Duration.zero;
   double _playbackSpeed = 1.0;
   double _volume = 1.0;
@@ -551,7 +552,7 @@ class PlaybackController extends ChangeNotifier {
       notifyListeners(); // Mount VideoPlayer immediately before play()
       final startedAt = DateTime.now();
       vc.addListener(() {
-        if (_disposed || _mobileController != vc) return;
+        if (_disposed || _mobileController != vc || _isSeekingMobile) return;
         positionNotifier.value = vc.value.position;
         final vcDur = vc.value.duration;
         if (vcDur > Duration.zero && _duration != vcDur) {
@@ -560,7 +561,9 @@ class PlaybackController extends ChangeNotifier {
         // Ignore transient false isPlaying during initial 600ms buffering
         final pastWarmup =
             DateTime.now().difference(startedAt).inMilliseconds > 600;
-        if (pastWarmup && !vc.value.isBuffering && _isPlaying != vc.value.isPlaying) {
+        if (pastWarmup &&
+            !vc.value.isBuffering &&
+            _isPlaying != vc.value.isPlaying) {
           _isPlaying = vc.value.isPlaying;
           notifyListeners();
         }
@@ -694,16 +697,63 @@ class PlaybackController extends ChangeNotifier {
       final wasPlaying = _isPlaying;
       await _stopActiveBackend();
       _isPlaying = wasPlaying;
+      positionNotifier.value = clamped;
       if (wasPlaying) {
         await _startLinuxPlayback(item, startAt: clamped, gen: gen);
+      } else if (item.isVideo) {
+        unawaited(_grabLinuxPreviewFrame(item.path, clamped, gen));
       }
     } else if (Platform.isAndroid && item.isAudio) {
       await _bgAudioChannel.invokeMethod('seek', {'ms': clamped.inMilliseconds});
     } else if (_mobileController != null) {
+      _isSeekingMobile = true;
       try {
         await _mobileController!.seekTo(clamped);
-      } catch (_) {}
+        if (_disposed) return;
+        positionNotifier.value = clamped;
+        if (_isPlaying && !_mobileController!.value.isPlaying) {
+          await _mobileController!.play();
+        }
+      } catch (_) {
+      } finally {
+        _isSeekingMobile = false;
+      }
     }
+  }
+
+  Future<void> _grabLinuxPreviewFrame(
+    String path,
+    Duration at,
+    int gen,
+  ) async {
+    try {
+      final res = await Process.run(
+        'ffmpeg',
+        [
+          '-ss',
+          (at.inMilliseconds / 1000.0).toStringAsFixed(2),
+          '-i',
+          path,
+          '-frames:v',
+          '1',
+          '-vf',
+          'scale=480:-2',
+          '-f',
+          'image2pipe',
+          '-vcodec',
+          'mjpeg',
+          '-q:v',
+          '7',
+          '-',
+        ],
+        stdoutEncoding: null,
+      );
+      if (_disposed || gen != _playGeneration) return;
+      if (res.exitCode == 0 && res.stdout is List<int>) {
+        final bytes = Uint8List.fromList(res.stdout as List<int>);
+        if (bytes.isNotEmpty) currentVideoFrame.value = bytes;
+      }
+    } catch (_) {}
   }
 
   Future<void> seekRelative(Duration delta) => seek(position + delta);
