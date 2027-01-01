@@ -6,6 +6,7 @@ import '../../services/playback_controller.dart';
 import '../../services/theme_accent.dart';
 import '../../widgets/media_artwork.dart';
 import '../../widgets/mini_equalizer.dart';
+import '../../widgets/playlist_collage.dart';
 import '../../widgets/profile_avatar.dart';
 
 /// Home tab with working Songs/Videos/Playlists filter pills,
@@ -216,11 +217,10 @@ class _HomeTabState extends State<HomeTab> {
           ),
         ),
         SliverToBoxAdapter(
-          child: Padding(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            child: Row(
               children: [
                 _FilterChipPill(
                   icon: Icons.music_note_rounded,
@@ -228,25 +228,29 @@ class _HomeTabState extends State<HomeTab> {
                   selected: _activeFilter == 'Songs',
                   onTap: () => _toggleFilter('Songs'),
                 ),
+                const SizedBox(width: 8),
                 _FilterChipPill(
                   icon: Icons.videocam_rounded,
                   label: '${videos.length} Videos',
                   selected: _activeFilter == 'Videos',
                   onTap: () => _toggleFilter('Videos'),
                 ),
+                const SizedBox(width: 8),
                 _FilterChipPill(
                   icon: Icons.queue_music_rounded,
                   label: '${widget.playlists.length} Playlists',
                   selected: _activeFilter == 'Playlists',
                   onTap: () => _toggleFilter('Playlists'),
                 ),
-                if (widget.importedItems.isNotEmpty)
+                if (widget.importedItems.isNotEmpty) ...[
+                  const SizedBox(width: 8),
                   _FilterChipPill(
                     icon: Icons.shuffle_rounded,
                     label: 'Shuffle All',
                     selected: true,
                     onTap: widget.onShufflePlayAll,
                   ),
+                ],
               ],
             ),
           ),
@@ -343,9 +347,63 @@ class _HomeTabState extends State<HomeTab> {
             ),
           )
         else ...[
+          // 2-column matrix quick-pick grid (Cover + Name, 2 songs per row)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                mainAxisExtent: 56,
+              ),
+              itemCount: visibleItems.take(6).length,
+              itemBuilder: (context, index) {
+                final item = visibleItems[index];
+                return Material(
+                  color: const Color(0xFF242424),
+                  borderRadius: BorderRadius.circular(6),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => widget.onPlayItem(item, visibleItems),
+                    onLongPress: () => _showItemLongPressMenu(item),
+                    child: Row(
+                      children: [
+                        MediaArtwork(item: item, size: 56, borderRadius: 0),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (widget.onRepeatItems.isNotEmpty && _activeFilter == 'All')
+            _buildCarouselSection(
+              title: 'Mostly Listened',
+              items: widget.onRepeatItems,
+              fullQueue: widget.onRepeatItems,
+            ),
+          if (widget.playlists.isNotEmpty && _activeFilter == 'All')
+            _buildPlaylistsCarouselSection(),
           if (widget.recentlyPlayedItems.isNotEmpty && _activeFilter == 'All')
             _buildCarouselSection(
-              title: 'Recently played',
+              title: 'Recent',
               items: widget.recentlyPlayedItems,
               fullQueue: widget.recentlyPlayedItems,
             ),
@@ -460,6 +518,81 @@ class _HomeTabState extends State<HomeTab> {
           const SliverToBoxAdapter(child: SizedBox(height: 140)),
         ],
       ],
+    );
+  }
+
+  Widget _buildPlaylistsCarouselSection() {
+    final itemByPath = {for (final m in widget.importedItems) m.path: m};
+    return SliverToBoxAdapter(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Text(
+              'Your Playlists',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 184,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: widget.playlists.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final pl = widget.playlists[index];
+                final plItems = pl.itemPaths
+                    .map((p) => itemByPath[p])
+                    .whereType<MediaItem>()
+                    .toList();
+                return GestureDetector(
+                  onTap: () => widget.onOpenPlaylist(pl),
+                  child: SizedBox(
+                    width: 132,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PlaylistCollage(
+                          items: plItems,
+                          customCoverPath: pl.customCoverPath,
+                          size: 132,
+                          borderRadius: 10,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          pl.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          '${pl.itemPaths.length} item${pl.itemPaths.length == 1 ? '' : 's'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF9E9E9E),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 

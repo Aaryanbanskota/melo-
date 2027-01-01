@@ -183,6 +183,103 @@ class _LibraryTabState extends State<LibraryTab> {
     );
   }
 
+  void _openPlaylistSearch() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        var query = '';
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final q = query.toLowerCase();
+            final matches = widget.playlists
+                .where((pl) => q.isEmpty || pl.name.toLowerCase().contains(q))
+                .toList();
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.sizeOf(ctx).height * 0.72,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      child: TextField(
+                        autofocus: true,
+                        onChanged: (v) =>
+                            setModalState(() => query = v.trim()),
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'Search your playlists...',
+                          hintStyle: const TextStyle(color: Color(0xFF8E8E8E)),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: Color(0xFF8E8E8E),
+                          ),
+                          filled: true,
+                          fillColor: const Color(0xFF282828),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: matches.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'No matching playlists found.',
+                                style: TextStyle(color: Color(0xFF9E9E9E)),
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: matches.length,
+                              itemBuilder: (_, i) {
+                                final pl = matches[i];
+                                final plItems = widget.allMedia
+                                    .where((m) => pl.itemPaths.contains(m.path))
+                                    .toList();
+                                return ListTile(
+                                  leading: PlaylistCollage(
+                                    items: plItems,
+                                    customCoverPath: pl.customCoverPath,
+                                    size: 48,
+                                    borderRadius: 6,
+                                  ),
+                                  title: Text(
+                                    pl.name,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    'Playlist • ${plItems.length} item${plItems.length == 1 ? '' : 's'}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF9E9E9E),
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    Navigator.of(ctx).pop();
+                                    widget.onOpenPlaylist(pl);
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final likedItems = widget.importedMedia
@@ -221,6 +318,15 @@ class _LibraryTabState extends State<LibraryTab> {
                   ),
                 ),
                 const Spacer(),
+                IconButton(
+                  tooltip: 'Search playlists',
+                  onPressed: _openPlaylistSearch,
+                  icon: const Icon(
+                    Icons.search_rounded,
+                    color: Colors.white,
+                    size: 25,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Create or organize',
                   onPressed: _openCreateMenuSheet,

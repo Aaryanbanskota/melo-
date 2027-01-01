@@ -1045,6 +1045,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           items: items,
           storage: widget.storage,
           initialImagePath: _artistImages[artistName.trim().toLowerCase()],
+          playCounts: _playCounts,
+          playlists: _playlists,
+          allMedia: _allDetectedMedia
+              .where((e) => _importedPaths.contains(e.path))
+              .toList(),
+          artistImages: _artistImages,
           onArtistImageUpdated: (savedPath) {
             setState(() {
               final next = Map<String, String>.from(_artistImages);
@@ -1056,6 +1062,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               _artistImages = next;
             });
           },
+          onRenameArtist: (newName) async {
+            final matching = _allDetectedMedia
+                .where((e) => e.artist.toLowerCase() == artistName.toLowerCase())
+                .toList();
+            for (final item in matching) {
+              await widget.storage.saveCustomTag(
+                path: item.path,
+                title: item.title,
+                artist: newName,
+                album: item.album,
+              );
+            }
+            if (!mounted) return;
+            setState(() {
+              _allDetectedMedia = _allDetectedMedia
+                  .map(
+                    (e) => e.artist.toLowerCase() == artistName.toLowerCase()
+                        ? e.copyWith(artist: newName)
+                        : e,
+                  )
+                  .toList();
+            });
+          },
+          onOpenPlaylist: _openPlaylistPage,
+          onOpenOtherArtist: _openArtistDetailPage,
           onPlayItem: (item, queue) =>
               _playMedia(item, queue, openDetail: true),
           onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
