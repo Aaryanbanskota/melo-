@@ -331,6 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _scanForMedia() async {
     if (_isScanning) return;
     setState(() => _isScanning = true);
+    final sw = Stopwatch()..start();
 
     try {
       final hasBaseline = await widget.storage.hasBaselineScan();
@@ -346,7 +347,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final taggedItems = _applyCustomTags(result.allItems, customTags);
       await widget.storage.saveCachedMedia(taggedItems);
 
+      sw.stop();
       if (!mounted) return;
+      _latencyMonitor.recordOperationLatency(sw.elapsed);
       setState(() {
         _allDetectedMedia = taggedItems;
         _isScanning = false;

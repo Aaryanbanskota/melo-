@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.ActivityCompat
@@ -22,6 +25,9 @@ class MainActivity : FlutterActivity() {
     private val requestCodeMedia = 9001
     private var pendingPermResult: MethodChannel.Result? = null
     private var audioChannel: MethodChannel? = null
+    private var fallbackEq: Equalizer? = null
+    private var fallbackBass: BassBoost? = null
+    private var fallbackReverb: PresetReverb? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -102,7 +108,13 @@ class MainActivity : FlutterActivity() {
                     val bass = call.argument<Int>("bass") ?: 0
                     val reverb = call.argument<String>("reverb") ?: "None"
                     val bandGains = call.argument<List<Double>>("bandGains")
-                    MeloPlaybackService.instance?.applyEqualizer(preset, bass, reverb, bandGains)
+                    val svc = MeloPlaybackService.instance
+                    if (svc != null) {
+                        releaseFallbackEffects()
+                        svc.applyEqualizer(preset, bass, reverb, bandGains)
+                    } else {
+                        applyFallbackEffects(preset, bass, reverb, bandGains)
+                    }
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -240,5 +252,73 @@ class MainActivity : FlutterActivity() {
             "audioTracks" to audioTracks,
             "subtitleTracks" to subtitleTracks,
         )
+    }
+
+    private fun applyFallbackEffects(
+        preset: String,
+        bassStrength: Int,
+        reverbPreset: String,
+        bandGains: List<Double>?,
+    ) {
+        val hasCustomBands = bandGains?.any { kotlin.math.abs(it) > 0.1 } == true
+        try {
+            fallbackEq?.release()
+            fallbackEq = Equalizer(100, 0).apply {
+                val bands = numberOfBands.toInt()
+                val range = bandLevelRange
+                val minLvl = range[0].toInt()
+                val maxLvl = range[1].toInt()
+                val mid = (minLvl + maxLvl) / 2
+                for (i in 0 until bands) {
+                    val customDb = bandGains?.getOrNull(i)
+                    val level = if (customDb != null && hasCustomBands) {
+                        val norm = (customDb / 12.0).coerceIn(-1.0, 1.0)
+                        if (norm >= 0) mid + ((maxLvl - mid) * norm).toInt()
+                        else mid + ((mid - minLvl) * norm).toInt()
+                    } else {
+                        mid
+                    }
+                    setBandLevel(i.toShort(), level.coerceIn(minLvl, maxLvl).toShort())
+                }
+                enabled = preset != "Flat" || bassStrength > 0 || hasCustomBands
+            }
+        } catch (_: Exception) {}
+
+        try {
+            fallbackBass?.release()
+            fallbackBass = BassBoost(100, 0).apply {
+                if (strengthSupported) setStrength(bassStrength.coerceIn(0, 1000).toShort())
+                enabled = bassStrength > 0
+            }
+        } catch (_: Exception) {}
+
+        try {
+            fallbackReverb?.release()
+            val code = when (reverbPreset) {
+                "Small Room" -> PresetReverb.PRESET_SMALLROOM
+                "Medium Room" -> PresetReverb.PRESET_MEDIUMROOM
+                "Large Hall" -> PresetReverb.PRESET_LARGEHALL
+                "Plate" -> PresetReverb.PRESET_PLATE
+                else -> PresetReverb.PRESET_NONE
+            }
+            fallbackReverb = PresetReverb(100, 0).apply {
+                this.preset = code
+                enabled = code != PresetReverb.PRESET_NONE
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseFallbackEffects() {
+        try { fallbackEq?.release() } catch (_: Exception) {}
+        fallbackEq = null
+        try { fallbackBass?.release() } catch (_: Exception) {}
+        fallbackBass = null
+        try { fallbackReverb?.release() } catch (_: Exception) {}
+        fallbackReverb = null
+    }
+
+    override fun onDestroy() {
+        releaseFallbackEffects()
+        super.onDestroy()
     }
 }

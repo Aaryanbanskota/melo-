@@ -180,6 +180,15 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Log out',
+                  onPressed: _confirmLogout,
+                  icon: const Icon(
+                    Icons.logout_rounded,
+                    color: Color(0xFFE57373),
+                    size: 24,
+                  ),
+                ),
+                IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(
                     Icons.close_rounded,

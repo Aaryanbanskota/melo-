@@ -204,6 +204,9 @@ class PlaybackController extends ChangeNotifier {
     }
   }
 
+  @visibleForTesting
+  String? buildLinuxAudioFilterForTest() => _buildLinuxAudioFilter();
+
   String? _buildLinuxAudioFilter() {
     final filters = <String>[];
     if (_playbackSpeed != 1.0) {
