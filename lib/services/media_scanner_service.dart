@@ -59,14 +59,10 @@ class MediaScannerService {
     'wmv',
     'mpg',
     'mpeg',
-    'ts',
     'm2ts',
     'mts',
     'vob',
     'ogv',
-    'rm',
-    'rmvb',
-    'asf',
     'f4v',
   };
 
@@ -78,6 +74,19 @@ class MediaScannerService {
     'android',
     'cache',
     'tmp',
+    'temp',
+    'build',
+    'dist',
+    'target',
+    'venv',
+    '__pycache__',
+    'thumbnails',
+    '.thumbnails',
+    'logs',
+    'sdk',
+    'flutter',
+    'pods',
+    'deriveddata',
   };
 
   static const MethodChannel _permChannel =
@@ -153,7 +162,10 @@ class MediaScannerService {
       await ensureMediaPermissions();
     }
     final roots = customRoots ?? await resolveDefaultScanRoots();
-    final items = await Isolate.run(() => _scanRootsSync(roots));
+    final minAudioVideoBytes = customRoots == null ? 10240 : 1;
+    final items = await Isolate.run(
+      () => _scanRootsSync(roots, minAudioVideoBytes: minAudioVideoBytes),
+    );
 
     final newlyAdded = detectNewFiles
         ? items.where((item) => !knownPaths.contains(item.path)).toList()
@@ -165,14 +177,23 @@ class MediaScannerService {
     );
   }
 
-  static List<MediaItem> _scanRootsSync(List<String> roots) {
+  static List<MediaItem> _scanRootsSync(
+    List<String> roots, {
+    int minAudioVideoBytes = 10240,
+  }) {
     final seenPaths = <String>{};
     final results = <MediaItem>[];
 
     for (final rootPath in roots) {
       final dir = Directory(rootPath);
       if (!dir.existsSync()) continue;
-      _walkDirectory(dir, 0, seenPaths, results);
+      _walkDirectory(
+        dir,
+        0,
+        seenPaths,
+        results,
+        minAudioVideoBytes: minAudioVideoBytes,
+      );
     }
 
     results.sort((a, b) => b.modifiedMs.compareTo(a.modifiedMs));
@@ -183,8 +204,9 @@ class MediaScannerService {
     Directory dir,
     int depth,
     Set<String> seenPaths,
-    List<MediaItem> results,
-  ) {
+    List<MediaItem> results, {
+    int minAudioVideoBytes = 10240,
+  }) {
     if (depth > 6) return;
 
     List<FileSystemEntity> entries;
@@ -201,10 +223,17 @@ class MediaScannerService {
             _ignoredDirNames.contains(name.toLowerCase())) {
           continue;
         }
-        _walkDirectory(entity, depth + 1, seenPaths, results);
+        _walkDirectory(
+          entity,
+          depth + 1,
+          seenPaths,
+          results,
+          minAudioVideoBytes: minAudioVideoBytes,
+        );
       } else if (entity is File) {
         final path = entity.path;
-        if (seenPaths.contains(path)) continue;
+        final fileName = _baseName(path);
+        if (fileName.startsWith('.') || seenPaths.contains(path)) continue;
 
         final ext = _extensionOf(path);
         final MediaType? type;
@@ -217,12 +246,16 @@ class MediaScannerService {
         }
         if (type == null) continue;
 
-        seenPaths.add(path);
         FileStat? stat;
         try {
           stat = entity.statSync();
         } catch (_) {}
-        if (stat != null && stat.size == 0) continue;
+        final minBytes = ext == 'gif'
+            ? (minAudioVideoBytes > 1 ? 2048 : 1)
+            : minAudioVideoBytes;
+        if (stat == null || stat.size < minBytes) continue;
+
+        seenPaths.add(path);
 
         final parsed = _parseTitleAndArtist(_baseName(path));
         final tags = type == MediaType.audio && ext == 'mp3'
@@ -248,8 +281,8 @@ class MediaScannerService {
             folder: folder,
             type: type,
             extension: ext,
-            modifiedMs: stat?.modified.millisecondsSinceEpoch ?? 0,
-            sizeBytes: stat?.size ?? 0,
+            modifiedMs: stat.modified.millisecondsSinceEpoch,
+            sizeBytes: stat.size,
           ),
         );
       }

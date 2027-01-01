@@ -127,93 +127,100 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
                   backgroundColor: const Color(0xFF1E1E1E),
                   foregroundColor: Colors.white,
                   pinned: true,
-                  expandedHeight: 260,
-                  flexibleSpace: FlexibleSpaceBar(
-                    background: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            accent.withValues(alpha: 0.32),
-                            const Color(0xFF121212),
-                          ],
-                        ),
-                      ),
-                      padding: const EdgeInsets.fromLTRB(20, 68, 20, 16),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          GestureDetector(
-                            onTap: _pickArtistPicture,
-                            child: Stack(
-                              alignment: Alignment.bottomRight,
-                              children: [
-                                hasImg
-                                    ? CircleAvatar(
-                                        radius: 54,
-                                        backgroundImage:
-                                            FileImage(File(_imagePath!)),
-                                      )
-                                    : CircleAvatar(
-                                        radius: 54,
-                                        backgroundColor:
-                                            const Color(0xFF282828),
-                                        child: Text(
-                                          widget.artistName.isNotEmpty
-                                              ? widget.artistName[0]
-                                                  .toUpperCase()
-                                              : '?',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 38,
-                                            fontWeight: FontWeight.w900,
-                                          ),
-                                        ),
-                                      ),
-                                Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: accent,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: const Color(0xFF121212),
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.camera_alt_rounded,
-                                    size: 14,
-                                    color: Colors.black,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            widget.artistName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _buildBio(songs, videos),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFFBDBDBD),
-                              fontSize: 13,
-                            ),
-                          ),
+                  title: Text(
+                    widget.artistName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          accent.withValues(alpha: 0.32),
+                          const Color(0xFF121212),
                         ],
                       ),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GestureDetector(
+                          onTap: _pickArtistPicture,
+                          child: Stack(
+                            alignment: Alignment.bottomRight,
+                            children: [
+                              hasImg
+                                  ? CircleAvatar(
+                                      radius: 52,
+                                      backgroundImage:
+                                          FileImage(File(_imagePath!)),
+                                    )
+                                  : CircleAvatar(
+                                      radius: 52,
+                                      backgroundColor:
+                                          const Color(0xFF282828),
+                                      child: Text(
+                                        widget.artistName.isNotEmpty
+                                            ? widget.artistName[0]
+                                                .toUpperCase()
+                                            : '?',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 36,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(0xFF121212),
+                                    width: 2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  size: 14,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          widget.artistName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _buildBio(songs, videos),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFFBDBDBD),
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

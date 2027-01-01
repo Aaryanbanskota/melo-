@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -16,6 +17,29 @@ class ArtworkService {
   final Map<String, String?> _memoryCache = {};
   final Map<String, Color> _colorCache = {};
   String? _cacheDirPath;
+
+  static const int _maxConcurrentExtractions = 2;
+  int _activeExtractions = 0;
+  final List<Completer<void>> _extractionQueue = [];
+
+  Future<void> _acquireSlot() async {
+    if (_activeExtractions < _maxConcurrentExtractions) {
+      _activeExtractions++;
+      return;
+    }
+    final completer = Completer<void>();
+    _extractionQueue.add(completer);
+    await completer.future;
+  }
+
+  void _releaseSlot() {
+    if (_extractionQueue.isNotEmpty) {
+      final next = _extractionQueue.removeAt(0);
+      next.complete();
+    } else if (_activeExtractions > 0) {
+      _activeExtractions--;
+    }
+  }
 
   static const _fallbackColors = <Color>[
     Color(0xFF1DB954),
@@ -137,19 +161,29 @@ class ArtworkService {
     }
 
     if (item.isAudio) {
-      final bytes = await Isolate.run(() => _extractAudioCoverSync(item.path));
-      if (bytes != null && bytes.isNotEmpty) {
-        await outFile.writeAsBytes(bytes, flush: true);
-        return outPath;
+      await _acquireSlot();
+      try {
+        final bytes = await Isolate.run(() => _extractAudioCoverSync(item.path));
+        if (bytes != null && bytes.isNotEmpty) {
+          await outFile.writeAsBytes(bytes, flush: true);
+          return outPath;
+        }
+        return null;
+      } finally {
+        _releaseSlot();
       }
-      return null;
     }
 
     // Video frame preview via ffmpeg when available (Linux/macOS/Windows).
     if (Platform.isLinux || Platform.isMacOS || Platform.isWindows) {
-      final ok = await _extractVideoFrameWithFfmpeg(item.path, outPath);
-      if (ok && outFile.existsSync() && outFile.lengthSync() > 0) {
-        return outPath;
+      await _acquireSlot();
+      try {
+        final ok = await _extractVideoFrameWithFfmpeg(item.path, outPath);
+        if (ok && outFile.existsSync() && outFile.lengthSync() > 0) {
+          return outPath;
+        }
+      } finally {
+        _releaseSlot();
       }
     }
     return null;
@@ -176,7 +210,7 @@ class ArtworkService {
           'scale=320:-1',
           outPath,
         ],
-      );
+      ).timeout(const Duration(seconds: 4));
       if (res.exitCode == 0 && File(outPath).existsSync()) {
         return true;
       }
@@ -195,7 +229,7 @@ class ArtworkService {
           'scale=320:-1',
           outPath,
         ],
-      );
+      ).timeout(const Duration(seconds: 4));
       return res.exitCode == 0 && File(outPath).existsSync();
     } catch (_) {
       return false;

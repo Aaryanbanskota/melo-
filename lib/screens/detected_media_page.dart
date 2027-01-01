@@ -257,6 +257,7 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
                     ),
                   )
                 : ListView.builder(
+                    itemExtent: 72,
                     itemCount: items.length,
                     itemBuilder: (context, index) {
                       final item = items[index];
@@ -264,9 +265,10 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
                       final isImported =
                           widget.importedPaths.contains(item.path);
 
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(
+                      return RepaintBoundary(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
                           children: [
                             Checkbox(
                               key: Key('detected_checkbox_$index'),
@@ -326,6 +328,7 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
                             ),
                           ],
                         ),
+                      ),
                       );
                     },
                   ),

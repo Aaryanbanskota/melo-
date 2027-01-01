@@ -112,7 +112,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _bootstrapLibrary() async {
-    final cached = await widget.storage.loadCachedMedia();
+    final cached = (await widget.storage.loadCachedMedia()).where((item) {
+      final ext = item.extension.toLowerCase();
+      return MediaScannerService.audioExtensions.contains(ext) ||
+          MediaScannerService.videoExtensions.contains(ext);
+    }).toList();
     final customTags = await widget.storage.loadCustomTags();
     final appliedCached = _applyCustomTags(cached, customTags);
     final imported = await widget.storage.loadImportedPaths();
