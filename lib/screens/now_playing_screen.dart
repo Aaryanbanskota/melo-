@@ -8,6 +8,7 @@ import '../services/local_account_storage.dart';
 import '../services/lyrics_service.dart';
 import '../services/playback_controller.dart';
 import '../services/theme_accent.dart';
+import '../widgets/equalizer_sheet.dart';
 import '../widgets/media_artwork.dart';
 
 /// Full-screen Music Player view with Dynamic Album Glow, Peek-Swipe Carousel,
@@ -188,96 +189,6 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     Future<void>.delayed(const Duration(seconds: 2), () {
       _endNoticeShown = false;
     });
-  }
-
-  void _openEqualizerSheet() {
-    const presets = ['Flat', 'Bass Boost', 'Vocal', 'Rock', 'Pop'];
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1E1E1E),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: ListenableBuilder(
-          listenable: widget.controller,
-          builder: (_, _) {
-            final currentPreset = widget.controller.eqPreset;
-            final bass = widget.controller.bassStrength;
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Equalizer & Bass Boost',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: presets.map((p) {
-                      final selected = p == currentPreset;
-                      return ChoiceChip(
-                        label: Text(p),
-                        selected: selected,
-                        onSelected: (_) => widget.controller.setEqualizer(
-                          preset: p,
-                          bassStrength: bass,
-                        ),
-                        selectedColor: const Color(0xFF1DB954),
-                        backgroundColor: const Color(0xFF282828),
-                        labelStyle: TextStyle(
-                          color: selected ? Colors.black : Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        showCheckmark: false,
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      const Text(
-                        'Bass Boost',
-                        style: TextStyle(
-                          color: Color(0xFFBDBDBD),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${(bass / 10).round()}%',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Slider(
-                    value: bass.toDouble(),
-                    min: 0,
-                    max: 1000,
-                    activeColor: const Color(0xFF1DB954),
-                    onChanged: (v) => widget.controller.setEqualizer(
-                      preset: currentPreset,
-                      bassStrength: v.round(),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
   }
 
   void _triggerDoubleTapLike(MediaItem item) {
@@ -1213,7 +1124,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       ),
                       const SizedBox(width: 8),
                       TextButton.icon(
-                        onPressed: _openEqualizerSheet,
+                        onPressed: () => showMeloEqualizerSheet(
+                          context,
+                          widget.controller,
+                        ),
                         icon: Icon(
                           Icons.equalizer_rounded,
                           size: 16,

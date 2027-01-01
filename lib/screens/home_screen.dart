@@ -2,10 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/media_item.dart';
+import '../services/latency_monitor.dart';
 import '../services/local_account_storage.dart';
 import '../services/media_scanner_service.dart';
 import '../services/playback_controller.dart';
 import '../services/theme_accent.dart';
+import '../services/video_track_service.dart';
 import '../widgets/mini_player_bar.dart';
 import '../widgets/new_media_prompt_dialog.dart';
 import '../widgets/premium_animations.dart';
@@ -67,6 +69,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _promptShowing = false;
   bool _nowPlayingOpen = false;
 
+  late final LatencyMonitor _latencyMonitor;
+  bool _latencyPromptShown = false;
+
   @override
   void initState() {
     super.initState();
@@ -77,8 +82,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onTrackPlayed: _refreshPlayStats,
         );
     _playbackController.playbackErrorNotifier.addListener(_onPlaybackError);
+    _latencyMonitor = LatencyMonitor(onHighLatency: _showLatencyReportDialog);
+    _latencyMonitor.start();
     WidgetsBinding.instance.addObserver(this);
     _bootstrapLibrary();
+  }
+
+  void _showLatencyReportDialog(int peakMs) {
+    if (!mounted || _latencyPromptShown) return;
+    _latencyPromptShown = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => Dismissible(
+        key: const ValueKey('latency_report_dialog'),
+        direction: DismissDirection.horizontal,
+        onDismissed: (_) => Navigator.of(ctx).pop(),
+        child: GestureDetector(
+          onVerticalDragEnd: (d) {
+            if ((d.primaryVelocity ?? 0).abs() > 260) {
+              Navigator.of(ctx).pop();
+            }
+          },
+          child: AlertDialog(
+            backgroundColor: const Color(0xFF1E1E1E),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.speed_rounded, color: Colors.orangeAccent),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Latency Detected',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: Text(
+              'We noticed currently this app is having some latency problem in this version (v${LatencyMonitor.appVersion}).\n\n'
+              'If you are comfortable, would you like to report this in our GitHub repository? (Swipe or tap Skip to dismiss)',
+              style: const TextStyle(color: Color(0xFFBDBDBD), height: 1.4),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text(
+                  "Skip, I don't want to report",
+                  style: TextStyle(color: Color(0xFF9E9E9E)),
+                ),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Color(_accentColorValue),
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  VideoTrackService.openExternalUrl(
+                    LatencyMonitor.buildGitHubIssueUrl(peakMs),
+                  );
+                },
+                icon: const Icon(Icons.bug_report_rounded, size: 18),
+                label: const Text(
+                  'Report on GitHub',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _onPlaybackError() {
@@ -99,6 +179,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _latencyMonitor.dispose();
     _playbackController.playbackErrorNotifier.removeListener(_onPlaybackError);
     _tabPageController.dispose();
     _importedPathsNotifier.dispose();
@@ -1407,6 +1488,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  int _playlistPlayScore(MediaPlaylist pl) {
+    var score = 0;
+    for (final p in pl.itemPaths) {
+      score += _playCounts[p] ?? 0;
+    }
+    return score;
+  }
+
   Future<void> _openOrganizePlaylistsSheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -1429,6 +1518,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Liked Songs stays at top • Sort playlists by most listened',
+                  style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                if (_playlists.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Color(_accentColorValue),
+                          foregroundColor: Colors.black,
+                        ),
+                        onPressed: () async {
+                          final sorted = List<MediaPlaylist>.from(_playlists)
+                            ..sort((a, b) {
+                              final pinCmp = (b.isPinned ? 1 : 0)
+                                  .compareTo(a.isPinned ? 1 : 0);
+                              if (pinCmp != 0) return pinCmp;
+                              return _playlistPlayScore(b)
+                                  .compareTo(_playlistPlayScore(a));
+                            });
+                          setState(() => _playlists = sorted);
+                          setModalState(() {});
+                          await widget.storage.savePlaylists(sorted);
+                        },
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        label: const Text(
+                          'Auto-Organize by Most Listened',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 if (_playlists.isEmpty)
                   const Padding(
@@ -1445,6 +1571,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       itemCount: _playlists.length,
                       itemBuilder: (_, i) {
                         final pl = _playlists[i];
+                        final plays = _playlistPlayScore(pl);
                         return ListTile(
                           leading: Icon(
                             pl.isPinned
@@ -1459,7 +1586,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             style: const TextStyle(color: Colors.white),
                           ),
                           subtitle: Text(
-                            '${pl.itemPaths.length} items',
+                            '$plays plays • ${pl.itemPaths.length} items',
                             style: const TextStyle(color: Color(0xFF9E9E9E)),
                           ),
                           trailing: IconButton(

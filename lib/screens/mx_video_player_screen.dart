@@ -8,6 +8,8 @@ import '../services/artwork_service.dart';
 import '../services/device_audio_detector.dart';
 import '../services/playback_controller.dart';
 import '../services/theme_accent.dart';
+import '../services/video_track_service.dart';
+import '../widgets/equalizer_sheet.dart';
 import '../widgets/media_artwork.dart';
 import 'fullscreen_video_player.dart';
 
@@ -47,6 +49,23 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
   double? _scrubMs;
   bool _showLikeBurst = false;
   int _likeBurstSeq = 0;
+  double _zoomScale = 1.0;
+  String _aspectMode = 'Fit';
+  double _brightness = 1.0;
+  bool _captionsEnabled = true;
+  String? _tracksPath;
+  VideoTracksResult? _tracksResult;
+
+  void _syncTracks(MediaItem item) {
+    if (_tracksPath == item.path) return;
+    _tracksPath = item.path;
+    _tracksResult = null;
+    VideoTrackService.instance.inspectVideo(item.path).then((res) {
+      if (mounted && _tracksPath == item.path) {
+        setState(() => _tracksResult = res);
+      }
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -101,10 +120,260 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
   }
 
   Future<void> _enterPip() async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Picture-in-Picture is supported on Android 8.0+'),
+          ),
+        );
+      }
+      return;
+    }
     try {
       await _systemUiChannel.invokeMethod('enterPip');
     } catch (_) {}
+  }
+
+  void _openAudioTracksSheet(MediaItem item) {
+    _syncTracks(item);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF181818),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Audio & Caption Tracker',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (_tracksResult == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF222222),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _tracksResult!.hasAudio
+                            ? Icons.audiotrack_rounded
+                            : Icons.volume_off_rounded,
+                        color: _tracksResult!.hasAudio
+                            ? const Color(0xFF1DB954)
+                            : Colors.orangeAccent,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _tracksResult!.hasAudio
+                              ? 'Audio available (${_tracksResult!.audioTracks.length} track${_tracksResult!.audioTracks.length == 1 ? '' : 's'})'
+                              : 'No audio track detected in this video',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ..._tracksResult!.audioTracks.map((t) {
+                  final selected =
+                      widget.controller.selectedAudioStream == t.index ||
+                      (widget.controller.selectedAudioStream == null &&
+                          t == _tracksResult!.audioTracks.first);
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      selected
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      color: selected
+                          ? meloAccentNotifier.value
+                          : const Color(0xFF8E8E8E),
+                    ),
+                    title: Text(
+                      t.language,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Track #${t.index} • ${t.mime}',
+                      style: const TextStyle(
+                        color: Color(0xFF9E9E9E),
+                        fontSize: 12,
+                      ),
+                    ),
+                    onTap: () {
+                      widget.controller.setAudioStreamIndex(t.index);
+                      Navigator.of(ctx).pop();
+                    },
+                  );
+                }),
+                const SizedBox(height: 8),
+                Text(
+                  _tracksResult!.hasCaptions
+                      ? 'Captions detected (${_tracksResult!.sidecarCaptions.isNotEmpty ? 'SRT/VTT loaded' : '${_tracksResult!.subtitleTracks.length} embedded'})'
+                      : 'No captions (.srt/.vtt or subtitle stream) found',
+                  style: const TextStyle(
+                    color: Color(0xFFBDBDBD),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openDisplaySettingsSheet() {
+    final accent = meloAccentNotifier.value;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF181818),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Display Settings',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(Icons.brightness_6_rounded,
+                        color: Colors.white, size: 18),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Brightness',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${(_brightness * 100).round()}%',
+                      style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: _brightness,
+                  min: 0.25,
+                  max: 1.0,
+                  activeColor: accent,
+                  onChanged: (v) {
+                    setState(() => _brightness = v);
+                    setModalState(() {});
+                    if (Platform.isAndroid) {
+                      _systemUiChannel.invokeMethod('setBrightness', {'level': v});
+                    }
+                  },
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Aspect Ratio',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: ['Fit', 'Fill', '16:9', '4:3'].map((mode) {
+                    final selected = _aspectMode == mode;
+                    return ChoiceChip(
+                      label: Text(mode),
+                      selected: selected,
+                      selectedColor: accent,
+                      backgroundColor: const Color(0xFF242424),
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.black : Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      onSelected: (_) {
+                        setState(() => _aspectMode = mode);
+                        setModalState(() {});
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Text(
+                      'Zoom',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () {
+                        setState(() => _zoomScale = (_zoomScale - 0.25).clamp(1.0, 2.5));
+                        setModalState(() {});
+                      },
+                      icon: const Icon(Icons.zoom_out_rounded, color: Colors.white),
+                    ),
+                    Text(
+                      '${_zoomScale.toStringAsFixed(2)}x',
+                      style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      onPressed: () {
+                        setState(() => _zoomScale = (_zoomScale + 0.25).clamp(1.0, 2.5));
+                        setModalState(() {});
+                      },
+                      icon: const Icon(Icons.zoom_in_rounded, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _toggleAudioOnly(MediaItem item) {
@@ -245,6 +514,7 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
           }
 
           _syncGlowColor(item);
+        _syncTracks(item);
           final durMs = widget.controller.duration.inMilliseconds;
           final vc = widget.controller.mobileVideoController;
           final showMobileVideo = (Platform.isAndroid || Platform.isIOS) &&
@@ -751,6 +1021,133 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                                 ),
                               ),
                               TextButton.icon(
+                                onPressed: () => showMeloEqualizerSheet(
+                                  context,
+                                  widget.controller,
+                                ),
+                                icon: Icon(
+                                  Icons.equalizer_rounded,
+                                  size: 18,
+                                  color: widget.controller.eqPreset != 'Flat' ||
+                                          widget.controller.bassStrength > 0 ||
+                                          widget.controller.reverbPreset != 'None'
+                                      ? accent
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                                label: Text(
+                                  'EQ',
+                                  style: TextStyle(
+                                    color: widget.controller.eqPreset != 'Flat' ||
+                                            widget.controller.bassStrength > 0 ||
+                                            widget.controller.reverbPreset != 'None'
+                                        ? accent
+                                        : const Color(0xFFBDBDBD),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Zoom Out',
+                                onPressed: () => setState(() {
+                                  _zoomScale =
+                                      (_zoomScale - 0.25).clamp(1.0, 2.5);
+                                }),
+                                icon: const Icon(
+                                  Icons.zoom_out_rounded,
+                                  size: 20,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Zoom In',
+                                onPressed: () => setState(() {
+                                  _zoomScale =
+                                      (_zoomScale + 0.25).clamp(1.0, 2.5);
+                                }),
+                                icon: const Icon(
+                                  Icons.zoom_in_rounded,
+                                  size: 20,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => _openAudioTracksSheet(item),
+                                icon: Icon(
+                                  _tracksResult?.hasAudio == false
+                                      ? Icons.volume_off_rounded
+                                      : Icons.audiotrack_rounded,
+                                  size: 18,
+                                  color: _tracksResult?.hasAudio == false
+                                      ? Colors.orangeAccent
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                                label: const Text(
+                                  'Tracks',
+                                  style: TextStyle(color: Color(0xFFBDBDBD)),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => setState(
+                                  () => _captionsEnabled = !_captionsEnabled,
+                                ),
+                                icon: Icon(
+                                  Icons.closed_caption_rounded,
+                                  size: 18,
+                                  color: _captionsEnabled
+                                      ? accent
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                                label: Text(
+                                  'CC',
+                                  style: TextStyle(
+                                    color: _captionsEnabled
+                                        ? accent
+                                        : const Color(0xFFBDBDBD),
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _openDisplaySettingsSheet,
+                                icon: const Icon(
+                                  Icons.tune_rounded,
+                                  size: 18,
+                                  color: Color(0xFFBDBDBD),
+                                ),
+                                label: const Text(
+                                  'Display',
+                                  style: TextStyle(color: Color(0xFFBDBDBD)),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => _toggleAudioOnly(item),
+                                icon: Icon(
+                                  Icons.headphones_rounded,
+                                  size: 18,
+                                  color: widget.controller.isAudioOnlyVideo
+                                      ? accent
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                                label: Text(
+                                  'Bg Play',
+                                  style: TextStyle(
+                                    color: widget.controller.isAudioOnlyVideo
+                                        ? accent
+                                        : const Color(0xFFBDBDBD),
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _enterPip,
+                                icon: const Icon(
+                                  Icons.picture_in_picture_alt_rounded,
+                                  size: 18,
+                                  color: Color(0xFFBDBDBD),
+                                ),
+                                label: const Text(
+                                  'PiP',
+                                  style: TextStyle(color: Color(0xFFBDBDBD)),
+                                ),
+                              ),
+                              TextButton.icon(
                                 onPressed: _openFullscreen,
                                 icon: const Icon(
                                   Icons.fullscreen_rounded,
@@ -786,30 +1183,40 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
     VideoPlayerController? mobileVc,
   ) {
     Widget content;
+    final fitMode = _aspectMode == 'Fill' ? BoxFit.cover : BoxFit.contain;
+    double targetRatio(double natural) {
+      switch (_aspectMode) {
+        case '16:9':
+          return 16 / 9;
+        case '4:3':
+          return 4 / 3;
+        default:
+          return natural > 0 ? natural : 16 / 9;
+      }
+    }
+
     if (!Platform.isLinux && item.extension.toLowerCase() == 'gif') {
       content = Image.file(
         File(item.path),
-        fit: BoxFit.contain,
+        fit: fitMode,
         gaplessPlayback: true,
       );
     } else if (showMobileVideo && mobileVc != null) {
-      final ratio = mobileVc.value.aspectRatio > 0
-          ? mobileVc.value.aspectRatio
-          : 16 / 9;
+      final ratio = targetRatio(mobileVc.value.aspectRatio);
       content = AspectRatio(
         aspectRatio: ratio,
         child: VideoPlayer(mobileVc),
       );
     } else {
       content = AspectRatio(
-        aspectRatio: 16 / 9,
+        aspectRatio: targetRatio(16 / 9),
         child: ValueListenableBuilder<Uint8List?>(
           valueListenable: widget.controller.currentVideoFrame,
           builder: (_, frame, _) {
             if (frame != null) {
               return Image.memory(
                 frame,
-                fit: BoxFit.contain,
+                fit: fitMode,
                 gaplessPlayback: true,
               );
             }
@@ -833,7 +1240,51 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          content,
+          Transform.scale(scale: _zoomScale, child: content),
+          if (_brightness < 0.99)
+            IgnorePointer(
+              child: Container(
+                color: Colors.black.withValues(alpha: (1.0 - _brightness) * 0.85),
+              ),
+            ),
+          if (_captionsEnabled &&
+              (_tracksResult?.sidecarCaptions.isNotEmpty ?? false))
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: ValueListenableBuilder<Duration>(
+                valueListenable: widget.controller.positionNotifier,
+                builder: (_, pos, _) {
+                  final text = VideoTrackService.captionAt(
+                    _tracksResult!.sidecarCaptions,
+                    pos,
+                  );
+                  if (text == null) return const SizedBox.shrink();
+                  return Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           Positioned.fill(
             child: Row(
               children: [

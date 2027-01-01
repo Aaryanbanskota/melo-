@@ -347,51 +347,117 @@ class _HomeTabState extends State<HomeTab> {
             ),
           )
         else ...[
-          // 2-column matrix quick-pick grid (Cover + Name, 2 songs per row)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                mainAxisExtent: 56,
-              ),
-              itemCount: visibleItems.take(6).length,
-              itemBuilder: (context, index) {
-                final item = visibleItems[index];
-                return Material(
-                  color: const Color(0xFF242424),
-                  borderRadius: BorderRadius.circular(6),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => widget.onPlayItem(item, visibleItems),
-                    onLongPress: () => _showItemLongPressMenu(item),
-                    child: Row(
-                      children: [
-                        MediaArtwork(item: item, size: 56, borderRadius: 0),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Text(
-                              item.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
+          // 2x2 matrix quick-pick grid (4 items max: recently played first, 2 per row)
+          Builder(
+            builder: (context) {
+              final recentFiltered = widget.recentlyPlayedItems.where((m) {
+                if (_activeFilter == 'Songs') return m.isAudio;
+                if (_activeFilter == 'Videos') return m.isVideo;
+                return true;
+              }).toList();
+              final matrixItems = <MediaItem>[...recentFiltered.take(4)];
+              if (matrixItems.length < 4) {
+                for (final v in visibleItems) {
+                  if (matrixItems.length >= 4) break;
+                  if (!matrixItems.any((e) => e.path == v.path)) {
+                    matrixItems.add(v);
+                  }
+                }
+              }
+              return SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 56,
+                  ),
+                  itemCount: matrixItems.length,
+                  itemBuilder: (context, index) {
+                    final item = matrixItems[index];
+                    return ListenableBuilder(
+                      listenable: widget.controller,
+                      builder: (context, _) {
+                        final isCurrent =
+                            widget.controller.currentItem?.path == item.path;
+                        final isPlayingNow =
+                            isCurrent && widget.controller.isPlaying;
+                        final accent = meloAccentNotifier.value;
+                        return Material(
+                          color: isCurrent
+                              ? const Color(0xFF2D2D2D)
+                              : const Color(0xFF242424),
+                          borderRadius: BorderRadius.circular(6),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => widget.onPlayItem(item, matrixItems),
+                            onLongPress: () => _showItemLongPressMenu(item),
+                            child: Row(
+                              children: [
+                                Stack(
+                                  children: [
+                                    MediaArtwork(
+                                      item: item,
+                                      size: 56,
+                                      borderRadius: 0,
+                                    ),
+                                    if (isCurrent)
+                                      Positioned(
+                                        right: 4,
+                                        bottom: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.72),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          child: MiniEqualizer(
+                                            isPlaying: isPlayingNow,
+                                            color: accent,
+                                            size: 13,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Text(
+                                      item.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: isCurrent ? accent : Colors.white,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (isCurrent)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: MiniEqualizer(
+                                      isPlaying: isPlayingNow,
+                                      color: accent,
+                                      size: 14,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              );
+            },
           ),
           if (widget.onRepeatItems.isNotEmpty && _activeFilter == 'All')
             _buildCarouselSection(

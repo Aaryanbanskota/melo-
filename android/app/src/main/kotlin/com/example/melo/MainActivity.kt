@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -97,7 +100,9 @@ class MainActivity : FlutterActivity() {
                 "setEqualizer" -> {
                     val preset = call.argument<String>("preset") ?: "Flat"
                     val bass = call.argument<Int>("bass") ?: 0
-                    MeloPlaybackService.instance?.applyEqualizer(preset, bass)
+                    val reverb = call.argument<String>("reverb") ?: "None"
+                    val bandGains = call.argument<List<Double>>("bandGains")
+                    MeloPlaybackService.instance?.applyEqualizer(preset, bass, reverb, bandGains)
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -140,6 +145,20 @@ class MainActivity : FlutterActivity() {
                                 enterPictureInPictureMode(
                                     PictureInPictureParams.Builder().build()
                                 )
+                            } catch (_: Exception) {}
+                        }
+                        result.success(null)
+                    }
+                    "inspectVideoTracks" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        result.success(inspectTracks(path))
+                    }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        if (url.isNotEmpty()) {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                startActivity(intent)
                             } catch (_: Exception) {}
                         }
                         result.success(null)
@@ -191,5 +210,35 @@ class MainActivity : FlutterActivity() {
             pendingPermResult?.success(granted)
             pendingPermResult = null
         }
+    }
+
+    private fun inspectTracks(path: String): Map<String, Any> {
+        val audioTracks = mutableListOf<Map<String, Any>>()
+        val subtitleTracks = mutableListOf<Map<String, Any>>()
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(path)
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                val lang = if (fmt.containsKey(MediaFormat.KEY_LANGUAGE)) {
+                    fmt.getString(MediaFormat.KEY_LANGUAGE) ?: "und"
+                } else {
+                    "und"
+                }
+                if (mime.startsWith("audio/")) {
+                    audioTracks.add(mapOf("index" to i, "language" to lang, "mime" to mime))
+                } else if (mime.startsWith("text/") || mime.contains("subtitle") || mime.contains("cea")) {
+                    subtitleTracks.add(mapOf("index" to i, "language" to lang, "mime" to mime))
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+        }
+        return mapOf(
+            "audioTracks" to audioTracks,
+            "subtitleTracks" to subtitleTracks,
+        )
     }
 }

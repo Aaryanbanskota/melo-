@@ -66,6 +66,9 @@ class PlaybackController extends ChangeNotifier {
   bool _inBackground = false;
   String _eqPreset = 'Flat';
   int _bassStrength = 0;
+  String _reverbPreset = 'None';
+  List<double> _eqBands = [0.0, 0.0, 0.0, 0.0, 0.0];
+  int? _selectedAudioStream;
   Duration? _loopA;
   Duration? _loopB;
   Duration _duration = Duration.zero;
@@ -81,6 +84,9 @@ class PlaybackController extends ChangeNotifier {
   bool get crossfadeEnabled => _crossfadeEnabled;
   String get eqPreset => _eqPreset;
   int get bassStrength => _bassStrength;
+  String get reverbPreset => _reverbPreset;
+  List<double> get eqBands => List.unmodifiable(_eqBands);
+  int? get selectedAudioStream => _selectedAudioStream;
   Duration? get loopA => _loopA;
   Duration? get loopB => _loopB;
 
@@ -119,12 +125,41 @@ class PlaybackController extends ChangeNotifier {
     }
   }
 
+  static const List<double> eqFrequencies = [62.5, 230.0, 910.0, 3600.0, 14000.0];
+
+  static List<double> presetBandGains(String preset) {
+    switch (preset) {
+      case 'Bass Boost':
+        return [8.0, 5.0, 0.0, -1.5, -1.0];
+      case 'Vocal':
+        return [-3.0, -1.5, 5.5, 4.0, 1.5];
+      case 'Rock':
+        return [6.0, 2.0, -2.0, 3.5, 6.0];
+      case 'Pop':
+        return [2.0, 4.5, 3.0, 4.0, 2.0];
+      case 'Electronic':
+        return [7.5, 3.0, 1.0, 4.0, 6.5];
+      case 'Cinema':
+        return [5.5, 2.0, 3.5, 2.5, 4.0];
+      default:
+        return [0.0, 0.0, 0.0, 0.0, 0.0];
+    }
+  }
+
   Future<void> setEqualizer({
     required String preset,
     required int bassStrength,
+    String? reverbPreset,
+    List<double>? bandGains,
   }) async {
     _eqPreset = preset;
     _bassStrength = bassStrength.clamp(0, 1000);
+    if (reverbPreset != null) _reverbPreset = reverbPreset;
+    if (bandGains != null && bandGains.length == 5) {
+      _eqBands = List<double>.from(bandGains.map((g) => g.clamp(-12.0, 12.0)));
+    } else if (preset != 'Custom') {
+      _eqBands = presetBandGains(preset);
+    }
     unawaited(storage?.saveEqualizer(_eqPreset, _bassStrength));
     notifyListeners();
     if (!enablePlatformAudio) return;
@@ -133,9 +168,29 @@ class PlaybackController extends ChangeNotifier {
         await _bgAudioChannel.invokeMethod('setEqualizer', {
           'preset': _eqPreset,
           'bass': _bassStrength,
+          'reverb': _reverbPreset,
+          'bandGains': _eqBands,
         });
       } catch (_) {}
     } else if (Platform.isLinux && _currentItem != null && _isPlaying) {
+      final pos = position;
+      final gen = ++_playGeneration;
+      await _stopActiveBackend();
+      _isPlaying = true;
+      await _startLinuxPlayback(
+        _currentItem!,
+        startAt: pos,
+        gen: gen,
+        skipVideoFrames: _audioOnlyVideo,
+      );
+    }
+  }
+
+  Future<void> setAudioStreamIndex(int? streamIndex) async {
+    _selectedAudioStream = streamIndex;
+    notifyListeners();
+    if (!enablePlatformAudio) return;
+    if (Platform.isLinux && _currentItem != null && _isPlaying) {
       final pos = position;
       final gen = ++_playGeneration;
       await _stopActiveBackend();
@@ -154,26 +209,31 @@ class PlaybackController extends ChangeNotifier {
     if (_playbackSpeed != 1.0) {
       filters.add('atempo=${_playbackSpeed.toStringAsFixed(2)}');
     }
-    switch (_eqPreset) {
-      case 'Bass Boost':
-        filters.add('bass=g=8:f=90:w=0.6');
-        break;
-      case 'Vocal':
-        filters.add('equalizer=f=1200:t=q:w=1.2:g=5');
-        filters.add('equalizer=f=250:t=q:w=1.0:g=-3');
-        break;
-      case 'Rock':
-        filters.add('bass=g=5:f=90:w=0.6');
-        filters.add('treble=g=5:f=6000:w=0.6');
-        break;
-      case 'Pop':
-        filters.add('equalizer=f=1000:t=q:w=1.5:g=3');
-        filters.add('treble=g=3:f=5000:w=0.6');
-        break;
+    for (int i = 0; i < eqFrequencies.length && i < _eqBands.length; i++) {
+      final gain = _eqBands[i];
+      if (gain.abs() >= 0.2) {
+        filters.add(
+          'equalizer=f=${eqFrequencies[i]}:t=q:w=1.1:g=${gain.toStringAsFixed(1)}',
+        );
+      }
     }
     if (_bassStrength > 0) {
       final gain = (_bassStrength / 1000.0) * 10.0;
       filters.add('bass=g=${gain.toStringAsFixed(1)}:f=85:w=0.65');
+    }
+    switch (_reverbPreset) {
+      case 'Small Room':
+        filters.add('aecho=0.8:0.85:35:0.25');
+        break;
+      case 'Medium Room':
+        filters.add('aecho=0.8:0.88:60:0.38');
+        break;
+      case 'Large Hall':
+        filters.add('aecho=0.8:0.9:90|130:0.45|0.35');
+        break;
+      case 'Plate':
+        filters.add('aecho=0.8:0.92:45|75:0.5|0.4');
+        break;
     }
     return filters.isEmpty ? null : filters.join(',');
   }
@@ -538,6 +598,10 @@ class PlaybackController extends ChangeNotifier {
           '-autoexit',
           '-loglevel',
           'quiet',
+          if (_selectedAudioStream != null) ...[
+            '-ast',
+            '$_selectedAudioStream',
+          ],
           if (af != null) ...['-af', af],
           ...ssArgs,
           item.path,

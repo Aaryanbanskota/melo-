@@ -16,6 +16,7 @@ import android.media.MediaMetadata
 import android.media.MediaPlayer
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -48,8 +49,11 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
     private var mediaPlayer: MediaPlayer? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+    private var presetReverb: PresetReverb? = null
     private var currentEqPreset: String = "Flat"
     private var currentBassStrength: Int = 0
+    private var currentReverbPreset: String = "None"
+    private var customBandGains: DoubleArray? = null
     private var mediaSession: MediaSession? = null
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -308,14 +312,22 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
     fun currentPositionMs(): Int = mediaPlayer?.currentPosition ?: 0
     fun durationMs(): Int = mediaPlayer?.duration ?: 0
 
-    fun applyEqualizer(preset: String, bassStrength: Int) {
+    fun applyEqualizer(
+        preset: String,
+        bassStrength: Int,
+        reverbPreset: String = "None",
+        bandGains: List<Double>? = null,
+    ) {
         currentEqPreset = preset
         currentBassStrength = bassStrength.coerceIn(0, 1000)
+        currentReverbPreset = reverbPreset
+        customBandGains = bandGains?.toDoubleArray()
         val mp = mediaPlayer ?: return
         attachAudioEffects(mp.audioSessionId)
     }
 
     private fun attachAudioEffects(sessionId: Int) {
+        val hasCustomBands = customBandGains?.any { kotlin.math.abs(it) > 0.1 } == true
         try {
             equalizer?.release()
             equalizer = Equalizer(100, sessionId).apply {
@@ -329,16 +341,27 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
                 val cut = ((mid - minLvl) * 0.45).toInt()
 
                 for (i in 0 until bands) {
-                    val level = when (currentEqPreset) {
-                        "Bass Boost" -> if (i == 0) mid + strongBoost else if (i == 1) mid + boost else mid - (cut / 2)
-                        "Vocal" -> if (i in 1..2) mid + boost else mid - cut
-                        "Rock" -> if (i == 0 || i == bands - 1) mid + strongBoost else mid - (cut / 2)
-                        "Pop" -> if (i == 1 || i == bands - 2) mid + boost else mid
-                        else -> mid
+                    val customDb = customBandGains?.getOrNull(i)
+                    val level = if (customDb != null && hasCustomBands) {
+                        val norm = (customDb / 12.0).coerceIn(-1.0, 1.0)
+                        if (norm >= 0) {
+                            mid + ((maxLvl - mid) * norm).toInt()
+                        } else {
+                            mid + ((mid - minLvl) * norm).toInt()
+                        }
+                    } else {
+                        when (currentEqPreset) {
+                            "Bass Boost" -> if (i == 0) mid + strongBoost else if (i == 1) mid + boost else mid - (cut / 2)
+                            "Vocal" -> if (i in 1..2) mid + boost else mid - cut
+                            "Rock" -> if (i == 0 || i == bands - 1) mid + strongBoost else mid - (cut / 2)
+                            "Pop" -> if (i == 1 || i == bands - 2) mid + boost else mid
+                            "Electronic" -> if (i == 0 || i == bands - 1) mid + strongBoost else if (i == 2) mid + (boost / 2) else mid
+                            "Cinema" -> if (i == 0) mid + boost else if (i == 2) mid + boost else mid
+                            else -> mid
+                        }
                     }
                     setBandLevel(i.toShort(), level.coerceIn(minLvl, maxLvl).toShort())
                 }
-                // Also apply bass boost into lowest band if user raised Bass Boost slider
                 if (currentBassStrength > 0 && bands > 0) {
                     val extra = ((maxLvl - mid) * (currentBassStrength / 1000.0)).toInt()
                     val cur0 = getBandLevel(0).toInt()
@@ -348,7 +371,7 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
                         setBandLevel(1.toShort(), (cur1 + (extra * 0.6).toInt()).coerceIn(minLvl, maxLvl).toShort())
                     }
                 }
-                enabled = currentEqPreset != "Flat" || currentBassStrength > 0
+                enabled = currentEqPreset != "Flat" || currentBassStrength > 0 || hasCustomBands
             }
         } catch (_: Exception) {}
 
@@ -361,6 +384,21 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
                 enabled = currentBassStrength > 0
             }
         } catch (_: Exception) {}
+
+        try {
+            presetReverb?.release()
+            val reverbCode = when (currentReverbPreset) {
+                "Small Room" -> PresetReverb.PRESET_SMALLROOM
+                "Medium Room" -> PresetReverb.PRESET_MEDIUMROOM
+                "Large Hall" -> PresetReverb.PRESET_LARGEHALL
+                "Plate" -> PresetReverb.PRESET_PLATE
+                else -> PresetReverb.PRESET_NONE
+            }
+            presetReverb = PresetReverb(100, sessionId).apply {
+                preset = reverbCode
+                enabled = reverbCode != PresetReverb.PRESET_NONE
+            }
+        } catch (_: Exception) {}
     }
 
     fun stopPlayback() {
@@ -371,6 +409,8 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
         equalizer = null
         try { bassBoost?.release() } catch (_: Exception) {}
         bassBoost = null
+        try { presetReverb?.release() } catch (_: Exception) {}
+        presetReverb = null
         mediaPlayer?.stop()
         mediaPlayer?.release()
         mediaPlayer = null
