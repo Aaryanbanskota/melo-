@@ -63,8 +63,8 @@ class _LibraryTabState extends State<LibraryTab> {
 
   @override
   Widget build(BuildContext context) {
-    final likedItems = widget.allMedia
-        .where((e) => widget.likedPaths.contains(e.path))
+    final likedItems = widget.importedMedia
+        .where((e) => e.isAudio && widget.likedPaths.contains(e.path))
         .toList();
 
     final Map<String, List<MediaItem>>? grouped = switch (_groupMode) {

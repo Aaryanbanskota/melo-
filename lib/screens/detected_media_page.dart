@@ -1,14 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
 import '../widgets/media_artwork.dart';
 
 /// Displays all auto-detected songs and videos on the device.
-/// Supports search, todo-style multi-selection, preview playback, and double-tap import.
+/// Supports search, todo-style multi-selection, preview playback, liking (pinned to top), and double-tap import.
 class DetectedMediaPage extends StatefulWidget {
   const DetectedMediaPage({
     super.key,
     required this.allMedia,
     required this.importedPaths,
+    this.importedPathsNotifier,
+    this.likedPathsNotifier,
+    this.onToggleLike,
     required this.onImportItems,
     required this.onAddToPlaylist,
     required this.onPlayItem,
@@ -18,6 +22,9 @@ class DetectedMediaPage extends StatefulWidget {
 
   final List<MediaItem> allMedia;
   final Set<String> importedPaths;
+  final ValueListenable<Set<String>>? importedPathsNotifier;
+  final ValueListenable<Set<String>>? likedPathsNotifier;
+  final void Function(MediaItem item)? onToggleLike;
   final Future<void> Function(List<MediaItem> items) onImportItems;
   final Future<void> Function(List<MediaItem> items) onAddToPlaylist;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
@@ -41,8 +48,8 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
     super.dispose();
   }
 
-  List<MediaItem> get _filtered {
-    return widget.allMedia.where((item) {
+  List<MediaItem> _filtered(Set<String> liked) {
+    final list = widget.allMedia.where((item) {
       if (_filter == 'Songs' && !item.isAudio) return false;
       if (_filter == 'Videos' && !item.isVideo) return false;
       if (_query.isNotEmpty) {
@@ -53,6 +60,15 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
       }
       return true;
     }).toList();
+    // Keep liked items on top of unliked items
+    if (liked.isNotEmpty) {
+      list.sort((a, b) {
+        final aLiked = liked.contains(a.path) ? 1 : 0;
+        final bLiked = liked.contains(b.path) ? 1 : 0;
+        return bLiked.compareTo(aLiked);
+      });
+    }
+    return list;
   }
 
   Future<void> _handleDoubleTap(MediaItem item) async {
@@ -150,30 +166,71 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _filtered;
-    return Scaffold(
-      backgroundColor: const Color(0xFF121212),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF121212),
-        foregroundColor: Colors.white,
-        title: const Text(
-          'All Detected Media',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        actions: [
-          if (_selectedPaths.isNotEmpty)
-            TextButton(
-              onPressed: _importSelected,
-              child: Text(
-                'Import (${_selectedPaths.length})',
-                style: const TextStyle(
-                  color: Color(0xFF1DB954),
-                  fontWeight: FontWeight.w700,
-                ),
+    final likedListenable =
+        widget.likedPathsNotifier ?? ValueNotifier<Set<String>>(const {});
+    final importedListenable =
+        widget.importedPathsNotifier ?? ValueNotifier<Set<String>>(widget.importedPaths);
+
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: likedListenable,
+      builder: (context, liked, _) => ValueListenableBuilder<Set<String>>(
+        valueListenable: importedListenable,
+        builder: (context, importedSet, _) {
+          final items = _filtered(liked);
+          final likedUnimported = widget.allMedia
+              .where(
+                (e) => liked.contains(e.path) && !importedSet.contains(e.path),
+              )
+              .toList();
+
+          return Scaffold(
+            backgroundColor: const Color(0xFF121212),
+            appBar: AppBar(
+              backgroundColor: const Color(0xFF121212),
+              foregroundColor: Colors.white,
+              title: const Text(
+                'All Detected Media',
+                style: TextStyle(fontWeight: FontWeight.w800),
               ),
+              actions: [
+                if (likedUnimported.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Import Liked (${likedUnimported.length})',
+                    onPressed: () async {
+                      await widget.onImportItems(likedUnimported);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Imported ${likedUnimported.length} liked item${likedUnimported.length == 1 ? '' : 's'} to Home',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    icon: Badge(
+                      label: Text('${likedUnimported.length}'),
+                      backgroundColor: const Color(0xFF1DB954),
+                      textColor: Colors.black,
+                      child: const Icon(
+                        Icons.download_done_rounded,
+                        color: Color(0xFF1DB954),
+                      ),
+                    ),
+                  ),
+                if (_selectedPaths.isNotEmpty)
+                  TextButton(
+                    onPressed: _importSelected,
+                    child: Text(
+                      'Import (${_selectedPaths.length})',
+                      style: const TextStyle(
+                        color: Color(0xFF1DB954),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
       body: Column(
         children: [
           Padding(
@@ -262,8 +319,8 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
                     itemBuilder: (context, index) {
                       final item = items[index];
                       final isChecked = _selectedPaths.contains(item.path);
-                      final isImported =
-                          widget.importedPaths.contains(item.path);
+                      final isImported = importedSet.contains(item.path);
+                      final isLiked = liked.contains(item.path);
 
                       return RepaintBoundary(
                         child: Padding(
@@ -312,16 +369,36 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
                                       color: Color(0xFF9E9E9E),
                                     ),
                                   ),
-                                  trailing: isImported
-                                      ? const Icon(
-                                          Icons.check_circle_rounded,
-                                          color: Color(0xFF1DB954),
-                                          size: 20,
-                                        )
-                                      : const Icon(
-                                          Icons.play_arrow_rounded,
-                                          color: Color(0xFFBDBDBD),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (widget.onToggleLike != null)
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () =>
+                                              widget.onToggleLike!(item),
+                                          icon: Icon(
+                                            isLiked
+                                                ? Icons.favorite_rounded
+                                                : Icons.favorite_border_rounded,
+                                            color: isLiked
+                                                ? const Color(0xFF1DB954)
+                                                : const Color(0xFF7A7A7A),
+                                            size: 20,
+                                          ),
                                         ),
+                                      isImported
+                                          ? const Icon(
+                                              Icons.check_circle_rounded,
+                                              color: Color(0xFF1DB954),
+                                              size: 20,
+                                            )
+                                          : const Icon(
+                                              Icons.play_arrow_rounded,
+                                              color: Color(0xFFBDBDBD),
+                                            ),
+                                    ],
+                                  ),
                                   onTap: () => widget.onPlayItem(item, items),
                                 ),
                               ),
@@ -358,6 +435,9 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
                 ),
               ),
             ),
+    );
+        },
+      ),
     );
   }
 }

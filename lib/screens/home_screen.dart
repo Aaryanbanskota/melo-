@@ -50,9 +50,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tabIndex = 0;
   List<MediaItem> _allDetectedMedia = const [];
   Set<String> _importedPaths = {};
+  final ValueNotifier<Set<String>> _importedPathsNotifier = ValueNotifier({});
   List<MediaPlaylist> _playlists = const [];
   Set<String> _likedPaths = {};
+  Set<String> _detectedLikedPaths = {};
   final ValueNotifier<Set<String>> _likedPathsNotifier = ValueNotifier({});
+  final ValueNotifier<Set<String>> _allHeartedNotifier = ValueNotifier({});
   List<String> _recentPlayedPaths = const [];
   Map<String, int> _playCounts = {};
   Map<String, String> _artistImages = {};
@@ -96,7 +99,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _playbackController.playbackErrorNotifier.removeListener(_onPlaybackError);
     _tabPageController.dispose();
+    _importedPathsNotifier.dispose();
     _likedPathsNotifier.dispose();
+    _allHeartedNotifier.dispose();
     _playbackController.dispose();
     super.dispose();
   }
@@ -134,9 +139,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {
       _allDetectedMedia = appliedCached;
       _importedPaths = imported;
+      _importedPathsNotifier.value = imported;
       _playlists = playlists;
       _likedPaths = liked;
       _likedPathsNotifier.value = liked;
+      _allHeartedNotifier.value = {...liked, ..._detectedLikedPaths};
       _recentPlayedPaths = recentPaths;
       _playCounts = counts;
       _artistImages = artistImages;
@@ -284,8 +291,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _importItems(List<MediaItem> items) async {
     final updated = Set<String>.from(_importedPaths)
       ..addAll(items.map((e) => e.path));
-    setState(() => _importedPaths = updated);
+    // Promote any liked audio songs from Detected Media into Liked Songs;
+    // liked videos stay out of Liked Songs playlist.
+    final updatedLiked = Set<String>.from(_likedPaths);
+    final updatedDetectedLiked = Set<String>.from(_detectedLikedPaths);
+    var likedChanged = false;
+    for (final item in items) {
+      if (updatedDetectedLiked.remove(item.path) && item.isAudio) {
+        updatedLiked.add(item.path);
+        likedChanged = true;
+      }
+    }
+    setState(() {
+      _importedPaths = updated;
+      _importedPathsNotifier.value = updated;
+      _detectedLikedPaths = updatedDetectedLiked;
+      if (likedChanged) {
+        _likedPaths = updatedLiked;
+        _likedPathsNotifier.value = updatedLiked;
+      }
+      _allHeartedNotifier.value = {..._likedPaths, ..._detectedLikedPaths};
+    });
     await widget.storage.saveImportedPaths(updated);
+    if (likedChanged) {
+      await widget.storage.saveLikedPaths(updatedLiked);
+    }
   }
 
   Future<void> _removeFromImported(MediaItem item) async {
@@ -298,6 +328,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final updatedCounts = Map<String, int>.from(_playCounts)..remove(item.path);
     setState(() {
       _importedPaths = updated;
+      _importedPathsNotifier.value = updated;
       _recentPlayedPaths = updatedRecent;
       _playCounts = updatedCounts;
     });
@@ -306,6 +337,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleLike(MediaItem item) async {
+    // Unimported items (songs or videos in All Detected Media) stay in
+    // _detectedLikedPaths so they never appear in the Liked Songs playlist.
+    if (!_importedPaths.contains(item.path)) {
+      final updatedDetected = Set<String>.from(_detectedLikedPaths);
+      if (updatedDetected.contains(item.path)) {
+        updatedDetected.remove(item.path);
+      } else {
+        updatedDetected.add(item.path);
+      }
+      setState(() {
+        _detectedLikedPaths = updatedDetected;
+        _allHeartedNotifier.value = {..._likedPaths, ...updatedDetected};
+      });
+      return;
+    }
+
     final updated = Set<String>.from(_likedPaths);
     if (updated.contains(item.path)) {
       updated.remove(item.path);
@@ -315,6 +362,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {
       _likedPaths = updated;
       _likedPathsNotifier.value = updated;
+      _allHeartedNotifier.value = {...updated, ..._detectedLikedPaths};
     });
     await widget.storage.saveLikedPaths(updated);
   }
@@ -782,18 +830,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final targetScreen = current.isVideo
         ? MxVideoPlayerScreen(
             controller: _playbackController,
-            likedPathsNotifier: _likedPathsNotifier,
+            likedPathsNotifier: _allHeartedNotifier,
             onToggleLike: _toggleLike,
             onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
             onRemoveFromImported: _removeFromImported,
+            importedPathsNotifier: _importedPathsNotifier,
+            onImportItem: (item) => _importItems([item]),
           )
         : NowPlayingScreen(
             controller: _playbackController,
             storage: widget.storage,
-            likedPathsNotifier: _likedPathsNotifier,
+            likedPathsNotifier: _allHeartedNotifier,
             onToggleLike: _toggleLike,
             onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
             onRemoveFromImported: _removeFromImported,
+            importedPathsNotifier: _importedPathsNotifier,
+            onImportItem: (item) => _importItems([item]),
             onEditTags: _editTrackTags,
           );
     Navigator.of(context).push(
@@ -826,7 +878,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _openLikedSongsPage() {
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final likedItems = _allDetectedMedia
-        .where((e) => _likedPaths.contains(e.path))
+        .where(
+          (e) =>
+              e.isAudio &&
+              _importedPaths.contains(e.path) &&
+              _likedPaths.contains(e.path),
+        )
         .toList();
     Navigator.of(context).push(
       meloSmoothRoute<void>(
@@ -954,6 +1011,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         DetectedMediaPage(
           allMedia: _allDetectedMedia,
           importedPaths: _importedPaths,
+          importedPathsNotifier: _importedPathsNotifier,
+          likedPathsNotifier: _allHeartedNotifier,
+          onToggleLike: _toggleLike,
           onImportItems: _importItems,
           onAddToPlaylist: _addMultipleToPlaylist,
           onPlayItem: (item, queue) {

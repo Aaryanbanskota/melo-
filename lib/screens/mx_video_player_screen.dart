@@ -20,6 +20,8 @@ class MxVideoPlayerScreen extends StatefulWidget {
     required this.onToggleLike,
     required this.onAddToPlaylist,
     required this.onRemoveFromImported,
+    this.importedPathsNotifier,
+    this.onImportItem,
   });
 
   final PlaybackController controller;
@@ -27,6 +29,8 @@ class MxVideoPlayerScreen extends StatefulWidget {
   final void Function(MediaItem item) onToggleLike;
   final void Function(MediaItem item) onAddToPlaylist;
   final Future<void> Function(MediaItem item) onRemoveFromImported;
+  final ValueListenable<Set<String>>? importedPathsNotifier;
+  final Future<void> Function(MediaItem item)? onImportItem;
 
   @override
   State<MxVideoPlayerScreen> createState() => _MxVideoPlayerScreenState();
@@ -287,6 +291,45 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                                   ),
                                 ),
                               ),
+                              if (widget.importedPathsNotifier != null &&
+                                  widget.onImportItem != null)
+                                ValueListenableBuilder<Set<String>>(
+                                  valueListenable:
+                                      widget.importedPathsNotifier!,
+                                  builder: (_, imported, _) {
+                                    if (imported.contains(item.path)) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return TextButton.icon(
+                                      onPressed: () async {
+                                        await widget.onImportItem!(item);
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Imported "${item.title}" to Home',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      icon: const Icon(
+                                        Icons.download_rounded,
+                                        size: 18,
+                                        color: Color(0xFF1DB954),
+                                      ),
+                                      label: const Text(
+                                        'Import',
+                                        style: TextStyle(
+                                          color: Color(0xFF1DB954),
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                               IconButton(
                                 tooltip: 'More',
                                 onPressed: () => _openMoreMenu(item),

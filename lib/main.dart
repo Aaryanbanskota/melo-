@@ -68,6 +68,7 @@ class _MeloAppState extends State<MeloApp> {
     return MaterialApp(
       title: 'Melo',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _NoScrollbarBehavior(),
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: const Color(0xFF121212),
@@ -98,4 +99,16 @@ class _MeloAppState extends State<MeloApp> {
       },
     );
   }
+}
+
+class _NoScrollbarBehavior extends MaterialScrollBehavior {
+  const _NoScrollbarBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) =>
+      child;
 }
