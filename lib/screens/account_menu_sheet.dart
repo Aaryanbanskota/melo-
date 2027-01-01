@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
+import '../services/theme_accent.dart';
 import '../widgets/premium_animations.dart';
 import '../widgets/profile_avatar.dart';
 import 'info_pages.dart';
@@ -151,48 +152,58 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           children: [
-            Row(
-              children: [
-                ProfileAvatar(
-                  imagePath: widget.account.profileImagePath,
-                  size: 46,
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF171717),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: Color(_accentColorValue).withValues(alpha: 0.35),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.account.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        'Age ${widget.account.age} • Local Account',
-                        style: const TextStyle(
-                          color: Color(0xFF9E9E9E),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
+              ),
+              child: Row(
+                children: [
+                  ProfileAvatar(
+                    imagePath: widget.account.profileImagePath,
+                    size: 50,
                   ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: Colors.white,
-                    size: 28,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.account.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Age ${widget.account.age} • Local Account',
+                          style: const TextStyle(
+                            color: Color(0xFF9E9E9E),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 20),
             _MenuRow(
               label: 'View Account',
               trailingIcon: Icons.north_east_rounded,
@@ -333,6 +344,7 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                   child: GestureDetector(
                     onTap: () {
                       setState(() => _accentColorValue = argb);
+                      meloAccentNotifier.value = Color(argb);
                       widget.onAccentColorChanged(argb);
                     },
                     child: AnimatedContainer(

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 import '../services/playback_controller.dart';
+import '../services/theme_accent.dart';
 import '../widgets/media_artwork.dart';
 import '../widgets/playlist_collage.dart';
 
@@ -644,45 +645,58 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFF1A1A2E), Color(0xFF121212)],
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragUpdate: widget.onUpdateCover == null
+                  ? null
+                  : (d) {
+                      if (d.delta.dy > 0 || _bannerPull > 0) {
+                        setState(() {
+                          _bannerPull =
+                              (_bannerPull + d.delta.dy * 0.65).clamp(0.0, 90.0);
+                        });
+                      }
+                    },
+              onVerticalDragEnd: widget.onUpdateCover == null
+                  ? null
+                  : (d) {
+                      final vel = d.primaryVelocity ?? 0;
+                      final shouldOpen = _bannerPull > 40 || vel > 320;
+                      setState(() => _bannerPull = 0);
+                      if (shouldOpen) _openCoverEditor();
+                    },
+              child: AnimatedContainer(
+                duration: _bannerPull == 0
+                    ? const Duration(milliseconds: 200)
+                    : Duration.zero,
+                curve: Curves.easeOutCubic,
+                transformAlignment: Alignment.topCenter,
+                transform: Matrix4.diagonal3Values(
+                  1.0 + (_bannerPull / 900),
+                  1.0 + (_bannerPull / 260),
+                  1.0,
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: GestureDetector(
-                      onTap:
-                          widget.onUpdateCover != null ? _openCoverEditor : null,
-                      onVerticalDragUpdate: widget.onUpdateCover == null
-                          ? null
-                          : (d) {
-                              if (d.delta.dy > 0 || _bannerPull > 0) {
-                                setState(() {
-                                  _bannerPull = (_bannerPull + d.delta.dy)
-                                      .clamp(0.0, 110.0);
-                                });
-                              }
-                            },
-                      onVerticalDragEnd: widget.onUpdateCover == null
-                          ? null
-                          : (d) {
-                              final vel = d.primaryVelocity ?? 0;
-                              final shouldOpen = _bannerPull > 45 || vel > 320;
-                              setState(() => _bannerPull = 0);
-                              if (shouldOpen) _openCoverEditor();
-                            },
-                      child: AnimatedContainer(
-                        duration: _bannerPull == 0
-                            ? const Duration(milliseconds: 180)
-                            : Duration.zero,
-                        transform: Matrix4.translationValues(0, _bannerPull, 0),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  12 + (_bannerPull * 0.25),
+                  20,
+                  18,
+                ),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF1A1A2E), Color(0xFF121212)],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: GestureDetector(
+                        onTap: widget.onUpdateCover != null
+                            ? _openCoverEditor
+                            : null,
                         child: PlaylistCollage(
                           items: _items,
                           customCoverPath: _customCoverPath,
@@ -691,7 +705,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         ),
                       ),
                     ),
-                  ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
@@ -765,14 +778,20 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                             ),
                           ),
                           const Spacer(),
-                          FloatingActionButton(
-                            heroTag: 'playlist_play_fab',
-                            backgroundColor: const Color(0xFF1DB954),
-                            foregroundColor: Colors.black,
-                            onPressed: _items.isEmpty
-                                ? null
-                                : () => widget.onPlayItem(_items.first, _items),
-                            child: const Icon(Icons.play_arrow_rounded, size: 32),
+                          ValueListenableBuilder<Color>(
+                            valueListenable: meloAccentNotifier,
+                            builder: (_, accent, _) => FloatingActionButton(
+                              heroTag: 'playlist_play_fab',
+                              backgroundColor: accent,
+                              foregroundColor: Colors.black,
+                              onPressed: _items.isEmpty
+                                  ? null
+                                  : () => widget.onPlayItem(_items.first, _items),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 32,
+                              ),
+                            ),
                           ),
                         ],
                       );
@@ -834,6 +853,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
           if (_items.isEmpty)

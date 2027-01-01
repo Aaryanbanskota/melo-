@@ -3,6 +3,7 @@ import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
 import '../services/media_scanner_service.dart';
 import '../services/playback_controller.dart';
+import '../services/theme_accent.dart';
 import '../widgets/mini_player_bar.dart';
 import '../widgets/new_media_prompt_dialog.dart';
 import '../widgets/premium_animations.dart';
@@ -136,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _showAllInLibrary = showAll;
       _accentColorValue = accent;
     });
+    meloAccentNotifier.value = Color(accent);
 
     if (queuePaths.isNotEmpty) {
       final restored = appliedCached
@@ -1018,6 +1020,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           accentColorValue: _accentColorValue,
           onAccentColorChanged: (argb) async {
             setState(() => _accentColorValue = argb);
+            meloAccentNotifier.value = Color(argb);
             await widget.storage.saveAccentColor(argb);
           },
           onOpenViewAccount: _openViewAccountPage,

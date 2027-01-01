@@ -1206,9 +1206,26 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     bool showMobileVideo,
     VideoPlayerController? mobileVc,
   ) {
+    if (!Platform.isLinux && item.extension.toLowerCase() == 'gif') {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 280),
+          child: Image.file(
+            File(item.path),
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+          ),
+        ),
+      );
+    }
+
     if (showMobileVideo && mobileVc != null) {
+      final ratio = mobileVc.value.aspectRatio > 0
+          ? mobileVc.value.aspectRatio
+          : 16 / 9;
       return AspectRatio(
-        aspectRatio: mobileVc.value.aspectRatio,
+        aspectRatio: ratio,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
           child: VideoPlayer(mobileVc),

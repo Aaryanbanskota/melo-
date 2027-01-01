@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/media_item.dart';
 import '../../services/local_account_storage.dart';
+import '../../services/theme_accent.dart';
 import '../../widgets/media_artwork.dart';
 import '../../widgets/playlist_collage.dart';
 import '../../widgets/profile_avatar.dart';
@@ -112,33 +113,36 @@ class _LibraryTabState extends State<LibraryTab> {
           ),
         ),
         SliverToBoxAdapter(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Row(
-              children: ['Playlists', 'Artists', 'Albums', 'Folders'].map((tab) {
-                final selected = _groupMode == tab;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(tab),
-                    selected: selected,
-                    onSelected: (_) => setState(() => _groupMode = tab),
-                    selectedColor: const Color(0xFF1DB954),
-                    backgroundColor: const Color(0xFF282828),
-                    labelStyle: TextStyle(
-                      color: selected ? Colors.black : Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+          child: ValueListenableBuilder<Color>(
+            valueListenable: meloAccentNotifier,
+            builder: (_, accent, _) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: ['Playlists', 'Artists', 'Albums', 'Folders'].map((tab) {
+                  final selected = _groupMode == tab;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(tab),
+                      selected: selected,
+                      onSelected: (_) => setState(() => _groupMode = tab),
+                      selectedColor: accent,
+                      backgroundColor: const Color(0xFF282828),
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.black : Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                      showCheckmark: false,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        side: BorderSide.none,
+                      ),
                     ),
-                    showCheckmark: false,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      side: BorderSide.none,
-                    ),
-                  ),
-                );
-              }).toList(),
+                  );
+                }).toList(),
+              ),
             ),
           ),
         ),

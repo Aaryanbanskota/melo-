@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../models/media_item.dart';
 import '../../services/local_account_storage.dart';
 import '../../services/playback_controller.dart';
+import '../../services/theme_accent.dart';
 import '../../widgets/media_artwork.dart';
 import '../../widgets/mini_equalizer.dart';
 import '../../widgets/profile_avatar.dart';
@@ -183,18 +184,21 @@ class _HomeTabState extends State<HomeTab> {
                     return IconButton(
                       tooltip: 'Quick Player Controls',
                       onPressed: widget.onOpenNowPlaying,
-                      icon: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Color(0xFF1DB954),
-                        ),
-                        child: Icon(
-                          widget.controller.isPlaying
-                              ? Icons.graphic_eq_rounded
-                              : Icons.play_arrow_rounded,
-                          color: Colors.black,
-                          size: 16,
+                      icon: ValueListenableBuilder<Color>(
+                        valueListenable: meloAccentNotifier,
+                        builder: (_, accent, _) => Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent,
+                          ),
+                          child: Icon(
+                            widget.controller.isPlaying
+                                ? Icons.graphic_eq_rounded
+                                : Icons.play_arrow_rounded,
+                            color: Colors.black,
+                            size: 16,
+                          ),
                         ),
                       ),
                     );
@@ -549,34 +553,37 @@ class _FilterChipPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFF1DB954) : const Color(0xFF282828),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 15,
-              color: selected ? Colors.black : Colors.white,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
+    return ValueListenableBuilder<Color>(
+      valueListenable: meloAccentNotifier,
+      builder: (_, accent, _) => InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? accent : const Color(0xFF282828),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
                 color: selected ? Colors.black : Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.black : Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

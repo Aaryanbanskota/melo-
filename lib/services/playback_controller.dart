@@ -263,7 +263,7 @@ class PlaybackController extends ChangeNotifier {
     final gen = ++_playGeneration;
     _currentItem = item;
     _isPreviewOnly = previewOnly;
-    _hasActiveBackend = true;
+    _hasActiveBackend = false;
     if (queue != null && queue.isNotEmpty) {
       _queue = List<MediaItem>.from(queue);
     } else if (!_queue.any((e) => e.path == item.path)) {
@@ -300,6 +300,7 @@ class PlaybackController extends ChangeNotifier {
       await _startLinuxPlayback(item, startAt: Duration.zero, gen: gen);
       unawaited(_probeDurationLinux(item.path, gen: gen));
     } else if (Platform.isAndroid && item.isAudio) {
+      _hasActiveBackend = true;
       await _bgAudioChannel.invokeMethod('play', {
         'path': item.path,
         'title': item.title,
@@ -308,7 +309,15 @@ class PlaybackController extends ChangeNotifier {
       });
       _startPositionTicker();
     } else if (Platform.isAndroid || Platform.isIOS) {
-      await _startMobilePlayback(item, gen: gen);
+      if (item.extension.toLowerCase() == 'gif') {
+        // GIFs render natively as animated images on mobile; keep timer-based controls alive.
+        _hasActiveBackend = true;
+        _duration = const Duration(seconds: 5);
+        _startPositionTicker();
+        notifyListeners();
+      } else {
+        await _startMobilePlayback(item, gen: gen);
+      }
     }
   }
 
@@ -387,6 +396,7 @@ class PlaybackController extends ChangeNotifier {
         }
 
         _audioProcess = proc;
+        _hasActiveBackend = true;
         _playStartedAt = DateTime.now();
         positionNotifier.value = startAt;
         _startPositionTicker();
@@ -474,8 +484,10 @@ class PlaybackController extends ChangeNotifier {
         return;
       }
       _videoFrameProcess = vProc;
+      _hasActiveBackend = true;
 
       final buffer = <int>[];
+      var scanStart = 0;
       _frameSub = vProc.stdout.listen((chunk) {
         if (_disposed || gen != _playGeneration || _videoFrameProcess != vProc) {
           return;
@@ -484,7 +496,7 @@ class PlaybackController extends ChangeNotifier {
 
         while (true) {
           int start = -1;
-          for (int i = 0; i < buffer.length - 1; i++) {
+          for (int i = scanStart; i < buffer.length - 1; i++) {
             if (buffer[i] == 0xFF && buffer[i + 1] == 0xD8) {
               start = i;
               break;
@@ -492,6 +504,7 @@ class PlaybackController extends ChangeNotifier {
           }
           if (start == -1) {
             buffer.clear();
+            scanStart = 0;
             break;
           }
           int end = -1;
@@ -503,10 +516,12 @@ class PlaybackController extends ChangeNotifier {
           }
           if (end == -1) {
             if (start > 0) buffer.removeRange(0, start);
+            scanStart = buffer.length > 2 ? buffer.length - 2 : 0;
             break;
           }
           final frame = Uint8List.fromList(buffer.sublist(start, end));
           buffer.removeRange(0, end);
+          scanStart = 0;
           currentVideoFrame.value = frame;
         }
       });
@@ -522,20 +537,35 @@ class PlaybackController extends ChangeNotifier {
         await vc.dispose();
         return;
       }
+      _hasActiveBackend = true;
       _duration = vc.value.duration;
+      await vc.setLooping(_repeatMode == MeloRepeatMode.one);
       await vc.setPlaybackSpeed(_playbackSpeed);
+      await vc.play();
+      _isPlaying = true;
+      final startedAt = DateTime.now();
       vc.addListener(() {
         if (_disposed || _mobileController != vc) return;
         positionNotifier.value = vc.value.position;
-        if (_isPlaying != vc.value.isPlaying) {
+        final vcDur = vc.value.duration;
+        if (vcDur > Duration.zero && _duration != vcDur) {
+          _duration = vcDur;
+        }
+        // Ignore transient false isPlaying during initial 600ms buffering
+        final pastWarmup =
+            DateTime.now().difference(startedAt).inMilliseconds > 600;
+        if (pastWarmup && !vc.value.isBuffering && _isPlaying != vc.value.isPlaying) {
           _isPlaying = vc.value.isPlaying;
           notifyListeners();
         }
       });
-      await vc.play();
       notifyListeners();
-    } catch (_) {
+    } catch (e) {
+      _hasActiveBackend = false;
       _isPlaying = false;
+      _mobileController = null;
+      playbackErrorNotifier.value =
+          'Cannot play "${item.title}": format may not be supported on this device.';
       if (!_disposed) notifyListeners();
     }
   }
@@ -573,7 +603,13 @@ class PlaybackController extends ChangeNotifier {
 
   Future<void> togglePlayPause() async {
     if (_currentItem == null) return;
-    if (!_isPlaying && !_hasActiveBackend) {
+    final needsInit = !_hasActiveBackend ||
+        (!Platform.isLinux &&
+            !(_currentItem!.isAudio && Platform.isAndroid) &&
+            _currentItem!.extension.toLowerCase() != 'gif' &&
+            (_mobileController == null ||
+                !_mobileController!.value.isInitialized));
+    if (!_isPlaying && needsInit) {
       await playItem(
         _currentItem!,
         queue: _queue,

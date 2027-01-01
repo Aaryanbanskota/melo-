@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
+import '../services/theme_accent.dart';
 import '../widgets/birthday_age_picker.dart';
 import '../widgets/media_artwork.dart';
 import '../widgets/profile_avatar.dart';
@@ -434,9 +435,14 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
     final topArtists = artistScores.keys.toList()
       ..sort((a, b) => (artistScores[b] ?? 0).compareTo(artistScores[a] ?? 0));
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF121212),
-      body: CustomScrollView(
+    final songsCount = widget.allMedia.where((e) => e.isAudio).length;
+    final videosCount = widget.allMedia.where((e) => e.isVideo).length;
+
+    return ValueListenableBuilder<Color>(
+      valueListenable: meloAccentNotifier,
+      builder: (context, accent, _) => Scaffold(
+        backgroundColor: const Color(0xFF121212),
+        body: CustomScrollView(
         slivers: [
           SliverAppBar(
             backgroundColor: const Color(0xFF3E3E3E),
@@ -550,13 +556,14 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
                 children: [
                   Row(
                     children: [
-                      OutlinedButton.icon(
+                      ElevatedButton.icon(
                         onPressed: widget.onOpenAnalytics,
                         icon: const Icon(Icons.bar_chart_rounded, size: 18),
                         label: const Text('Listening stats'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Color(0xFF4A4A4A)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: accent,
+                          foregroundColor: Colors.black,
+                          textStyle: const TextStyle(fontWeight: FontWeight.w800),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(999),
                           ),
@@ -576,6 +583,37 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1A1A1A),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _ProfileStatPill(
+                          label: 'Songs',
+                          value: '$songsCount',
+                          accent: accent,
+                        ),
+                        _ProfileStatPill(
+                          label: 'Videos',
+                          value: '$videosCount',
+                          accent: accent,
+                        ),
+                        _ProfileStatPill(
+                          label: 'Playlists',
+                          value: '${widget.playlistCount}',
+                          accent: accent,
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 22),
                   const Text(
@@ -785,6 +823,45 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
           const SliverToBoxAdapter(child: SizedBox(height: 36)),
         ],
       ),
+      ),
+    );
+  }
+}
+
+class _ProfileStatPill extends StatelessWidget {
+  const _ProfileStatPill({
+    required this.label,
+    required this.value,
+    required this.accent,
+  });
+
+  final String label;
+  final String value;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            color: accent,
+            fontSize: 18,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Color(0xFF9E9E9E),
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -3,6 +3,7 @@ import '../models/media_item.dart';
 import '../services/artwork_service.dart';
 import '../services/device_audio_detector.dart';
 import '../services/playback_controller.dart';
+import '../services/theme_accent.dart';
 import 'media_artwork.dart';
 
 /// Docked Spotify-style mini player bar with Play/Pause, Like, Device/Audio badges, and Stop/Close.
@@ -37,9 +38,11 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
+    return ValueListenableBuilder<Color>(
+      valueListenable: meloAccentNotifier,
+      builder: (context, accent, _) => ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) {
         final item = widget.controller.currentItem;
         if (item == null) return const SizedBox.shrink();
 
@@ -114,13 +117,13 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
                                     Icon(
                                       _status!.deviceIcon,
                                       size: 13,
-                                      color: const Color(0xFF1DB954),
+                                      color: accent,
                                     ),
                                     const SizedBox(width: 4),
                                     Icon(
                                       _status!.audioIcon,
                                       size: 13,
-                                      color: const Color(0xFF1DB954),
+                                      color: accent,
                                     ),
                                   ],
                                 ],
@@ -132,9 +135,7 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
                           onPressed: () => widget.onToggleLike(item),
                           icon: Icon(
                             isLiked ? Icons.favorite : Icons.favorite_border,
-                            color: isLiked
-                                ? const Color(0xFF1DB954)
-                                : Colors.white,
+                            color: isLiked ? accent : Colors.white,
                             size: 20,
                           ),
                         ),
@@ -182,6 +183,7 @@ class _MiniPlayerBarState extends State<MiniPlayerBar> {
           ),
         );
       },
+      ),
     );
   }
 }
