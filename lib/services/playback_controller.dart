@@ -62,6 +62,7 @@ class PlaybackController extends ChangeNotifier {
   bool _isPreviewOnly = false;
   Duration _duration = Duration.zero;
   double _playbackSpeed = 1.0;
+  double _volume = 1.0;
   bool _shuffle = false;
   MeloRepeatMode _repeatMode = MeloRepeatMode.off;
   bool _mixedMode = false;
@@ -75,6 +76,7 @@ class PlaybackController extends ChangeNotifier {
   Duration get position => positionNotifier.value;
   Duration get duration => _duration;
   double get playbackSpeed => _playbackSpeed;
+  double get volume => _volume;
   bool get shuffle => _shuffle;
   MeloRepeatMode get repeatMode => _repeatMode;
   bool get mixedMode => _mixedMode;
@@ -544,6 +546,7 @@ class PlaybackController extends ChangeNotifier {
       _duration = vc.value.duration;
       await vc.setLooping(_repeatMode == MeloRepeatMode.one);
       await vc.setPlaybackSpeed(_playbackSpeed);
+      await vc.setVolume(_volume);
       _isPlaying = true;
       notifyListeners(); // Mount VideoPlayer immediately before play()
       final startedAt = DateTime.now();
@@ -704,6 +707,17 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> seekRelative(Duration delta) => seek(position + delta);
+
+  Future<void> setVolume(double v) async {
+    _volume = v.clamp(0.0, 1.0);
+    notifyListeners();
+    if (!enablePlatformAudio) return;
+    if (_mobileController != null) {
+      try {
+        await _mobileController!.setVolume(_volume);
+      } catch (_) {}
+    }
+  }
 
   Future<void> setPlaybackSpeed(double speed) async {
     _playbackSpeed = speed;
