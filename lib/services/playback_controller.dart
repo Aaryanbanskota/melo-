@@ -58,12 +58,16 @@ class PlaybackController extends ChangeNotifier {
   MediaItem? _currentItem;
   List<MediaItem> _queue = const [];
   bool _isPlaying = false;
+  bool _hasActiveBackend = false;
+  bool _isPreviewOnly = false;
   Duration _duration = Duration.zero;
   double _playbackSpeed = 1.0;
   bool _shuffle = false;
   MeloRepeatMode _repeatMode = MeloRepeatMode.off;
   bool _mixedMode = false;
   bool _disposed = false;
+
+  bool get isPreviewOnly => _isPreviewOnly;
 
   MediaItem? get currentItem => _currentItem;
   List<MediaItem> get queue => _queue;
@@ -144,11 +148,26 @@ class PlaybackController extends ChangeNotifier {
 
   void restoreQueue(List<MediaItem> items, {String? currentPath}) {
     _queue = items;
+    _hasActiveBackend = false;
+    _isPreviewOnly = false;
     if (currentPath != null && _currentItem == null) {
       final match = items.where((e) => e.path == currentPath).toList();
       if (match.isNotEmpty) _currentItem = match.first;
     }
     notifyListeners();
+  }
+
+  void _flushListeningSeconds() {
+    final started = _playStartedAt;
+    final item = _currentItem;
+    _playStartedAt = null;
+    if (started == null || item == null || _isPreviewOnly) return;
+    final secs = DateTime.now().difference(started).inSeconds.clamp(0, 7200);
+    if (secs > 0) {
+      unawaited(
+        storage?.recordListeningEvent(item: item, secondsListened: secs),
+      );
+    }
   }
 
   void _persistQueue() {
@@ -235,9 +254,16 @@ class PlaybackController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> playItem(MediaItem item, {List<MediaItem>? queue}) async {
+  Future<void> playItem(
+    MediaItem item, {
+    List<MediaItem>? queue,
+    bool previewOnly = false,
+  }) async {
+    _flushListeningSeconds();
     final gen = ++_playGeneration;
     _currentItem = item;
+    _isPreviewOnly = previewOnly;
+    _hasActiveBackend = true;
     if (queue != null && queue.isNotEmpty) {
       _queue = List<MediaItem>.from(queue);
     } else if (!_queue.any((e) => e.path == item.path)) {
@@ -247,8 +273,12 @@ class PlaybackController extends ChangeNotifier {
     _duration = Duration.zero;
     currentVideoFrame.value = null;
     _isPlaying = true;
-    _persistQueue();
-    unawaited(storage?.recordPlay(item.path).then((_) => onTrackPlayed?.call()));
+    _playStartedAt = DateTime.now();
+    if (!previewOnly) {
+      _persistQueue();
+      unawaited(storage?.recordPlay(item.path).then((_) => onTrackPlayed?.call()));
+      unawaited(storage?.recordListeningEvent(item: item, countPlay: true));
+    }
     notifyListeners();
 
     if (!enablePlatformAudio) return;
@@ -543,7 +573,20 @@ class PlaybackController extends ChangeNotifier {
 
   Future<void> togglePlayPause() async {
     if (_currentItem == null) return;
+    if (!_isPlaying && !_hasActiveBackend) {
+      await playItem(
+        _currentItem!,
+        queue: _queue,
+        previewOnly: _isPreviewOnly,
+      );
+      return;
+    }
     _isPlaying = !_isPlaying;
+    if (_isPlaying) {
+      _playStartedAt = DateTime.now();
+    } else {
+      _flushListeningSeconds();
+    }
     notifyListeners();
 
     if (!enablePlatformAudio) return;
@@ -651,25 +694,36 @@ class PlaybackController extends ChangeNotifier {
       final candidates =
           _queue.where((e) => e.path != _currentItem!.path).toList();
       final pick = candidates[_rng.nextInt(candidates.length)];
-      await playItem(pick, queue: _queue);
+      await playItem(pick, queue: _queue, previewOnly: _isPreviewOnly);
       return;
     }
     final idx = _queue.indexWhere((e) => e.path == _currentItem!.path);
     final nextIdx = (idx + 1) % _queue.length;
-    await playItem(_queue[nextIdx], queue: _queue);
+    await playItem(
+      _queue[nextIdx],
+      queue: _queue,
+      previewOnly: _isPreviewOnly,
+    );
   }
 
   Future<void> previous() async {
     if (_currentItem == null || _queue.isEmpty) return;
     final idx = _queue.indexWhere((e) => e.path == _currentItem!.path);
     final prevIdx = idx <= 0 ? _queue.length - 1 : idx - 1;
-    await playItem(_queue[prevIdx], queue: _queue);
+    await playItem(
+      _queue[prevIdx],
+      queue: _queue,
+      previewOnly: _isPreviewOnly,
+    );
   }
 
   /// Completely stops playback and clears the active player state.
   Future<void> stop() async {
+    _flushListeningSeconds();
     _playGeneration++;
     _isPlaying = false;
+    _hasActiveBackend = false;
+    _isPreviewOnly = false;
     _currentItem = null;
     positionNotifier.value = Duration.zero;
     _duration = Duration.zero;

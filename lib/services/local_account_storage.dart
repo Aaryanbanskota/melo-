@@ -54,6 +54,8 @@ class LocalAccountStorage {
   static const _keyPlayCounts = 'melo_play_counts_v1';
   static const _keyCustomLyrics = 'melo_custom_lyrics_v1';
   static const _keyAccentColor = 'melo_accent_color_v1';
+  static const _keyArtistImages = 'melo_artist_images_v1';
+  static const _keyListeningAnalytics = 'melo_listening_analytics_v1';
 
   /// Loads the saved local account, or `null` if no valid account exists.
   Future<LocalAccount?> loadAccount() async {
@@ -347,5 +349,150 @@ class LocalAccountStorage {
   Future<void> saveAccentColor(int argb) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_keyAccentColor, argb);
+  }
+
+  /// Removes a track path from Recently Played and play counts (e.g. on delete).
+  Future<void> removeFromPlayStats(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final recent = List<String>.from(prefs.getStringList(_keyRecentPlayed) ?? []);
+    if (recent.remove(path)) {
+      await prefs.setStringList(_keyRecentPlayed, recent);
+    }
+
+    final rawCounts = prefs.getString(_keyPlayCounts);
+    if (rawCounts != null && rawCounts.isNotEmpty) {
+      try {
+        final counts = Map<String, dynamic>.from(jsonDecode(rawCounts) as Map);
+        if (counts.remove(path) != null) {
+          await prefs.setString(_keyPlayCounts, jsonEncode(counts));
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Loads custom artist avatar paths keyed by lowercase artist name.
+  Future<Map<String, String>> loadArtistImages() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyArtistImages);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map((k, v) => MapEntry(k, v as String));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Saves or clears a custom artist avatar image path.
+  Future<void> saveArtistImage(String artist, String? imagePath) async {
+    final map = await loadArtistImages();
+    final key = artist.trim().toLowerCase();
+    if (imagePath == null || imagePath.isEmpty) {
+      map.remove(key);
+    } else {
+      map[key] = imagePath;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyArtistImages, jsonEncode(map));
+  }
+
+  /// Returns ISO Monday week key like `2026-12-28` for a given [DateTime].
+  static String weekKeyFor(DateTime dt) {
+    final local = DateTime(dt.year, dt.month, dt.day);
+    final monday = local.subtract(Duration(days: local.weekday - 1));
+    final m = monday.month.toString().padLeft(2, '0');
+    final d = monday.day.toString().padLeft(2, '0');
+    return '${monday.year}-$m-$d';
+  }
+
+  /// Records lightweight listening analytics (week totals, album counts, and timestamps).
+  Future<void> recordListeningEvent({
+    required MediaItem item,
+    int secondsListened = 0,
+    bool countPlay = false,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyListeningAnalytics);
+    Map<String, dynamic> data;
+    try {
+      data = raw != null && raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+    } catch (_) {
+      data = <String, dynamic>{};
+    }
+
+    final now = DateTime.now();
+    final wk = weekKeyFor(now);
+    final weeks = Map<String, dynamic>.from(data['weeks'] as Map? ?? {});
+    final weekMap = Map<String, dynamic>.from(weeks[wk] as Map? ?? {});
+
+    if (secondsListened > 0) {
+      weekMap['seconds'] =
+          ((weekMap['seconds'] as num?)?.toInt() ?? 0) + secondsListened;
+    }
+
+    if (countPlay) {
+      final tracks =
+          Map<String, dynamic>.from(weekMap['tracks'] as Map? ?? {});
+      tracks[item.path] = ((tracks[item.path] as num?)?.toInt() ?? 0) + 1;
+      weekMap['tracks'] = tracks;
+
+      final artists =
+          Map<String, dynamic>.from(weekMap['artists'] as Map? ?? {});
+      artists[item.artist] = ((artists[item.artist] as num?)?.toInt() ?? 0) + 1;
+      weekMap['artists'] = artists;
+
+      final albums =
+          Map<String, dynamic>.from(weekMap['albums'] as Map? ?? {});
+      albums[item.album] = ((albums[item.album] as num?)?.toInt() ?? 0) + 1;
+      weekMap['albums'] = albums;
+
+      // Also update global album counts
+      final allAlbums =
+          Map<String, dynamic>.from(data['albums'] as Map? ?? {});
+      allAlbums[item.album] =
+          ((allAlbums[item.album] as num?)?.toInt() ?? 0) + 1;
+      data['albums'] = allAlbums;
+
+      // Append to compact capped recent listening log (max 40 entries)
+      final history = List<Map<String, dynamic>>.from(
+        (data['history'] as List? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+      history.insert(0, {
+        'path': item.path,
+        'title': item.title,
+        'artist': item.artist,
+        'album': item.album,
+        'ts': now.millisecondsSinceEpoch,
+      });
+      if (history.length > 40) history.removeRange(40, history.length);
+      data['history'] = history;
+    }
+
+    weeks[wk] = weekMap;
+    // Keep up to 12 most recent weeks so storage stays tiny
+    if (weeks.length > 12) {
+      final sortedKeys = weeks.keys.toList()..sort();
+      while (sortedKeys.length > 12) {
+        weeks.remove(sortedKeys.removeAt(0));
+      }
+    }
+    data['weeks'] = weeks;
+
+    await prefs.setString(_keyListeningAnalytics, jsonEncode(data));
+  }
+
+  /// Loads compact listening analytics map for the Analytics / Listening stats page.
+  Future<Map<String, dynamic>> loadListeningAnalytics() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyListeningAnalytics);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
   }
 }

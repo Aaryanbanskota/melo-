@@ -1,22 +1,42 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
 import 'media_artwork.dart';
 
-/// Spotify-style 2x2 artwork collage for playlists with up to 4 tracks.
+/// Spotify-style 2x2 artwork collage (or custom cover image) for playlists.
 class PlaylistCollage extends StatelessWidget {
   const PlaylistCollage({
     super.key,
     required this.items,
+    this.customCoverPath,
     this.size = 54,
     this.borderRadius = 6,
   });
 
   final List<MediaItem> items;
+  final String? customCoverPath;
   final double size;
   final double borderRadius;
 
   @override
   Widget build(BuildContext context) {
+    final cover = customCoverPath;
+    if (cover != null && cover.isNotEmpty && File(cover).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius),
+        child: Image.file(
+          File(cover),
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _buildFallback(),
+        ),
+      );
+    }
+    return _buildFallback();
+  }
+
+  Widget _buildFallback() {
     if (items.isEmpty) {
       return Container(
         width: size,

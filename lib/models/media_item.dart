@@ -94,23 +94,29 @@ class MediaPlaylist {
     required this.name,
     required this.itemPaths,
     this.isPinned = false,
+    this.customCoverPath,
   });
 
   final String id;
   final String name;
   final List<String> itemPaths;
   final bool isPinned;
+  final String? customCoverPath;
 
   MediaPlaylist copyWith({
     String? name,
     List<String>? itemPaths,
     bool? isPinned,
+    String? customCoverPath,
+    bool clearCustomCover = false,
   }) {
     return MediaPlaylist(
       id: id,
       name: name ?? this.name,
       itemPaths: itemPaths ?? this.itemPaths,
       isPinned: isPinned ?? this.isPinned,
+      customCoverPath:
+          clearCustomCover ? null : (customCoverPath ?? this.customCoverPath),
     );
   }
 
@@ -119,6 +125,7 @@ class MediaPlaylist {
         'name': name,
         'itemPaths': itemPaths,
         'isPinned': isPinned,
+        if (customCoverPath != null) 'customCoverPath': customCoverPath,
       };
 
   factory MediaPlaylist.fromJson(Map<String, dynamic> json) {
@@ -127,6 +134,7 @@ class MediaPlaylist {
       name: json['name'] as String,
       itemPaths: (json['itemPaths'] as List<dynamic>).cast<String>(),
       isPinned: json['isPinned'] as bool? ?? false,
+      customCoverPath: json['customCoverPath'] as String?,
     );
   }
 }

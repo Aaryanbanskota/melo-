@@ -232,7 +232,11 @@ class _LibraryTabState extends State<LibraryTab> {
                   .where((m) => pl.itemPaths.contains(m.path))
                   .toList();
               return ListTile(
-                leading: PlaylistCollage(items: plItems, size: 54),
+                leading: PlaylistCollage(
+                  items: plItems,
+                  customCoverPath: pl.customCoverPath,
+                  size: 54,
+                ),
                 title: Text(
                   pl.name,
                   style: const TextStyle(

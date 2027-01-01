@@ -1,22 +1,34 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../models/media_item.dart';
 import '../../widgets/media_artwork.dart';
+import '../../widgets/playlist_collage.dart';
 import '../info_pages.dart';
 
-/// Search tab with instant filtering and working Browse All category filters.
+/// Search tab with instant filtering across songs, videos, artists, and playlists.
 class SearchTab extends StatefulWidget {
   const SearchTab({
     super.key,
     required this.mediaItems,
+    required this.allMedia,
+    required this.playlists,
+    required this.artistImages,
     required this.likedPaths,
     required this.onPlayItem,
     required this.onAddToPlaylist,
+    required this.onOpenPlaylist,
+    required this.onOpenArtistGroup,
   });
 
   final List<MediaItem> mediaItems;
+  final List<MediaItem> allMedia;
+  final List<MediaPlaylist> playlists;
+  final Map<String, String> artistImages;
   final Set<String> likedPaths;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final void Function(MediaItem item) onAddToPlaylist;
+  final void Function(MediaPlaylist playlist) onOpenPlaylist;
+  final void Function(String title, List<MediaItem> items) onOpenArtistGroup;
 
   @override
   State<SearchTab> createState() => _SearchTabState();
@@ -127,10 +139,35 @@ class _SearchTabState extends State<SearchTab> {
     return prev[n];
   }
 
+  List<MediaPlaylist> _matchingPlaylists() {
+    if (_query.isEmpty || _activeCategory != null) return const [];
+    final q = _query.toLowerCase();
+    return widget.playlists
+        .where((pl) => pl.name.toLowerCase().contains(q))
+        .toList();
+  }
+
+  List<(String artist, List<MediaItem> items)> _matchingArtists() {
+    if (_query.isEmpty || _activeCategory != null) return const [];
+    final q = _query.toLowerCase();
+    final byArtist = <String, List<MediaItem>>{};
+    for (final item in widget.mediaItems) {
+      if (item.artist.toLowerCase().contains(q)) {
+        byArtist.putIfAbsent(item.artist, () => []).add(item);
+      }
+    }
+    return byArtist.entries.map((e) => (e.key, e.value)).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final showResults = _query.isNotEmpty || _activeCategory != null;
     final results = showResults ? _filteredItems() : const <MediaItem>[];
+    final playlistMatches = _matchingPlaylists();
+    final artistMatches = _matchingArtists();
+    final hasAnyResult = results.isNotEmpty ||
+        playlistMatches.isNotEmpty ||
+        artistMatches.isNotEmpty;
 
     return CustomScrollView(
       slivers: [
@@ -159,7 +196,7 @@ class _SearchTabState extends State<SearchTab> {
                 fontWeight: FontWeight.w600,
               ),
               decoration: InputDecoration(
-                hintText: 'What do you want to listen to?',
+                hintText: 'Search songs, artists, or playlists...',
                 hintStyle: const TextStyle(
                   color: Color(0xFF535353),
                   fontWeight: FontWeight.w500,
@@ -203,7 +240,7 @@ class _SearchTabState extends State<SearchTab> {
                   Text(
                     _activeCategory != null
                         ? '$_activeCategory (${results.length})'
-                        : 'Results (${results.length})',
+                        : 'Results (${results.length + playlistMatches.length})',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 16,
@@ -223,49 +260,180 @@ class _SearchTabState extends State<SearchTab> {
               ),
             ),
           ),
-          if (results.isEmpty)
+          if (!hasAnyResult)
             const SliverFillRemaining(
               hasScrollBody: false,
               child: Center(
                 child: Text(
-                  'No matching songs or videos found.',
+                  'No matching songs, artists, or playlists found.',
                   style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 14),
                 ),
               ),
             )
-          else
-            SliverList.builder(
-              itemCount: results.length,
-              itemBuilder: (context, index) {
-                final item = results[index];
-                return ListTile(
-                  leading: MediaArtwork(item: item, size: 48, borderRadius: 6),
-                  title: Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${item.isVideo ? "Video" : "Song"} • ${item.artist}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Color(0xFF9E9E9E)),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(
-                      Icons.playlist_add_rounded,
+          else ...[
+            if (playlistMatches.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Text(
+                    'Playlists',
+                    style: TextStyle(
                       color: Color(0xFFBDBDBD),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                     ),
-                    onPressed: () => widget.onAddToPlaylist(item),
                   ),
-                  onTap: () => widget.onPlayItem(item, results),
-                );
-              },
-            ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: playlistMatches.length,
+                itemBuilder: (context, index) {
+                  final pl = playlistMatches[index];
+                  final plItems = widget.allMedia
+                      .where((m) => pl.itemPaths.contains(m.path))
+                      .toList();
+                  return ListTile(
+                    leading: PlaylistCollage(
+                      items: plItems,
+                      customCoverPath: pl.customCoverPath,
+                      size: 48,
+                      borderRadius: 6,
+                    ),
+                    title: Text(
+                      pl.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Playlist • ${plItems.length} item${plItems.length == 1 ? '' : 's'}',
+                      style: const TextStyle(color: Color(0xFF9E9E9E)),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Color(0xFF8E8E8E),
+                    ),
+                    onTap: () => widget.onOpenPlaylist(pl),
+                  );
+                },
+              ),
+            ],
+            if (artistMatches.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Text(
+                    'Artists',
+                    style: TextStyle(
+                      color: Color(0xFFBDBDBD),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: artistMatches.length,
+                itemBuilder: (context, index) {
+                  final (artist, items) = artistMatches[index];
+                  final customImg =
+                      widget.artistImages[artist.trim().toLowerCase()];
+                  final hasCustom = customImg != null &&
+                      customImg.isNotEmpty &&
+                      File(customImg).existsSync();
+                  return ListTile(
+                    leading: hasCustom
+                        ? CircleAvatar(
+                            radius: 24,
+                            backgroundImage: FileImage(File(customImg)),
+                          )
+                        : CircleAvatar(
+                            radius: 24,
+                            backgroundColor: const Color(0xFF282828),
+                            child: Text(
+                              artist.isNotEmpty
+                                  ? artist[0].toUpperCase()
+                                  : '?',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                    title: Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Artist • ${items.length} track${items.length == 1 ? '' : 's'}',
+                      style: const TextStyle(color: Color(0xFF9E9E9E)),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Color(0xFF8E8E8E),
+                    ),
+                    onTap: () => widget.onOpenArtistGroup(artist, items),
+                  );
+                },
+              ),
+            ],
+            if (results.isNotEmpty) ...[
+              if (playlistMatches.isNotEmpty || artistMatches.isNotEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
+                    child: Text(
+                      'Songs & Videos',
+                      style: TextStyle(
+                        color: Color(0xFFBDBDBD),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              SliverList.builder(
+                itemCount: results.length,
+                itemBuilder: (context, index) {
+                  final item = results[index];
+                  return ListTile(
+                    leading: MediaArtwork(item: item, size: 48, borderRadius: 6),
+                    title: Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${item.isVideo ? "Video" : "Song"} • ${item.artist}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFF9E9E9E)),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(
+                        Icons.playlist_add_rounded,
+                        color: Color(0xFFBDBDBD),
+                      ),
+                      onPressed: () => widget.onAddToPlaylist(item),
+                    ),
+                    onTap: () => widget.onPlayItem(item, results),
+                  );
+                },
+              ),
+            ],
+          ],
         ] else ...[
           const SliverToBoxAdapter(
             child: Padding(

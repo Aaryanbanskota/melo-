@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/media_item.dart';
 import '../services/local_account_storage.dart';
-import '../widgets/media_artwork.dart';
 import '../widgets/premium_animations.dart';
 import '../widgets/profile_avatar.dart';
 import 'info_pages.dart';
@@ -16,6 +15,7 @@ class AccountMenuSheet extends StatefulWidget {
     required this.accentColorValue,
     required this.onAccentColorChanged,
     required this.onOpenViewAccount,
+    required this.onOpenAnalytics,
     required this.onOpenDetectedMedia,
     required this.onRescanMedia,
     required this.onPlayItem,
@@ -29,6 +29,7 @@ class AccountMenuSheet extends StatefulWidget {
   final int accentColorValue;
   final ValueChanged<int> onAccentColorChanged;
   final VoidCallback onOpenViewAccount;
+  final VoidCallback onOpenAnalytics;
   final VoidCallback onOpenDetectedMedia;
   final VoidCallback onRescanMedia;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
@@ -48,154 +49,6 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
   void initState() {
     super.initState();
     _showAll = widget.showAllInLibrary;
-  }
-
-  Future<void> _openFilterSheet() async {
-    final searchCtrl = TextEditingController();
-    var typeFilter = 'All';
-    var query = '';
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1A1A1A),
-      isScrollControlled: true,
-      sheetAnimationStyle: const AnimationStyle(
-        duration: Duration(milliseconds: 280),
-        reverseDuration: Duration(milliseconds: 220),
-      ),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final filtered = widget.allMedia.where((item) {
-            if (typeFilter == 'Songs' && !item.isAudio) return false;
-            if (typeFilter == 'Videos' && !item.isVideo) return false;
-            if (query.isNotEmpty) {
-              final q = query.toLowerCase();
-              return item.title.toLowerCase().contains(q) ||
-                  item.artist.toLowerCase().contains(q);
-            }
-            return true;
-          }).toList();
-
-          return SafeArea(
-            child: SizedBox(
-              height: MediaQuery.sizeOf(ctx).height * 0.72,
-              child: Column(
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Filter Songs & Videos',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Row(
-                      children: ['All', 'Songs', 'Videos'].map((chip) {
-                        final selected = typeFilter == chip;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(chip),
-                            selected: selected,
-                            onSelected: (_) =>
-                                setModalState(() => typeFilter = chip),
-                            selectedColor: const Color(0xFF1DB954),
-                            backgroundColor: const Color(0xFF282828),
-                            labelStyle: TextStyle(
-                              color: selected ? Colors.black : Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            showCheckmark: false,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                              side: BorderSide.none,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-                    child: TextField(
-                      controller: searchCtrl,
-                      onChanged: (v) =>
-                          setModalState(() => query = v.trim()),
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: 'Search songs or videos...',
-                        hintStyle: const TextStyle(color: Color(0xFF8E8E8E)),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: Color(0xFF8E8E8E),
-                        ),
-                        filled: true,
-                        fillColor: const Color(0xFF282828),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: filtered.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'No matching media found.',
-                              style: TextStyle(color: Color(0xFF9E9E9E)),
-                            ),
-                          )
-                        : ListView.builder(
-                            itemCount: filtered.length,
-                            itemBuilder: (_, i) {
-                              final item = filtered[i];
-                              return ListTile(
-                                leading: MediaArtwork(
-                                  item: item,
-                                  size: 44,
-                                  borderRadius: 6,
-                                ),
-                                title: Text(
-                                  item.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white),
-                                ),
-                                subtitle: Text(
-                                  '${item.isVideo ? "Video" : "Song"} • ${item.artist}',
-                                  style: const TextStyle(
-                                    color: Color(0xFF9E9E9E),
-                                  ),
-                                ),
-                                onTap: () {
-                                  Navigator.of(ctx).pop();
-                                  Navigator.of(context).pop();
-                                  widget.onPlayItem(item, filtered);
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-    searchCtrl.dispose();
   }
 
   Future<void> _confirmLogout() async {
@@ -309,15 +162,6 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Filter Songs & Videos',
-                  onPressed: _openFilterSheet,
-                  icon: const Icon(
-                    Icons.tune_rounded,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                ),
-                IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(
                     Icons.close_rounded,
@@ -334,6 +178,14 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
               onTap: () {
                 Navigator.of(context).pop();
                 widget.onOpenViewAccount();
+              },
+            ),
+            _MenuRow(
+              label: 'Listening Stats',
+              trailingIcon: Icons.bar_chart_rounded,
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onOpenAnalytics();
               },
             ),
             _MenuRow(

@@ -12,7 +12,11 @@ class _FakePlaybackController extends PlaybackController {
   _FakePlaybackController() : super(enablePlatformAudio: false);
 
   @override
-  Future<void> playItem(MediaItem item, {List<MediaItem>? queue}) async {}
+  Future<void> playItem(
+    MediaItem item, {
+    List<MediaItem>? queue,
+    bool previewOnly = false,
+  }) async {}
 
   @override
   Future<void> togglePlayPause() async {}

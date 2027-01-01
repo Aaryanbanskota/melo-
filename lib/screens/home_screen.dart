@@ -8,6 +8,7 @@ import '../widgets/new_media_prompt_dialog.dart';
 import '../widgets/premium_animations.dart';
 import 'account_menu_sheet.dart';
 import 'detected_media_page.dart';
+import 'listening_stats_page.dart';
 import 'now_playing_screen.dart';
 import 'playlist_detail_page.dart';
 import 'tabs/home_tab.dart';
@@ -51,6 +52,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final ValueNotifier<Set<String>> _likedPathsNotifier = ValueNotifier({});
   List<String> _recentPlayedPaths = const [];
   Map<String, int> _playCounts = {};
+  Map<String, String> _artistImages = {};
   bool _showAllInLibrary = false;
   int _accentColorValue = 0xFF1DB954;
   bool _isScanning = false;
@@ -118,6 +120,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final accent = await widget.storage.loadAccentColor();
     final (queuePaths, currentPath) = await widget.storage.loadQueue();
     final (recentPaths, counts) = await widget.storage.loadPlayStats();
+    final artistImages = await widget.storage.loadArtistImages();
 
     if (!mounted) return;
     setState(() {
@@ -128,6 +131,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _likedPathsNotifier.value = liked;
       _recentPlayedPaths = recentPaths;
       _playCounts = counts;
+      _artistImages = artistImages;
       _showAllInLibrary = showAll;
       _accentColorValue = accent;
     });
@@ -280,8 +284,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _playbackController.stop();
     }
     final updated = Set<String>.from(_importedPaths)..remove(item.path);
-    setState(() => _importedPaths = updated);
+    final updatedRecent =
+        _recentPlayedPaths.where((p) => p != item.path).toList();
+    final updatedCounts = Map<String, int>.from(_playCounts)..remove(item.path);
+    setState(() {
+      _importedPaths = updated;
+      _recentPlayedPaths = updatedRecent;
+      _playCounts = updatedCounts;
+    });
     await widget.storage.saveImportedPaths(updated);
+    await widget.storage.removeFromPlayStats(item.path);
   }
 
   Future<void> _toggleLike(MediaItem item) async {
@@ -301,105 +313,110 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _createPlaylistDialog({
     List<MediaItem> initialItems = const [],
   }) async {
-    final ctrl = TextEditingController();
+    final defaultName = 'My playlist #${_playlists.length + 1}';
+    final ctrl = TextEditingController(text: defaultName);
+    ctrl.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: defaultName.length,
+    );
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF222222),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: const Color(0xFF1DB954).withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.queue_music_rounded,
-                color: Color(0xFF1DB954),
-                size: 30,
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'Give your playlist a name',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'You can add songs and videos right after.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 13),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              maxLength: 50,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-              decoration: InputDecoration(
-                counterText: '',
-                hintText: 'My Playlist',
-                hintStyle: const TextStyle(color: Color(0xFF6E6E6E)),
-                filled: true,
-                fillColor: const Color(0xFF2D2D2D),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                    color: Color(0xFF1DB954),
-                    width: 1.5,
+      barrierColor: Colors.black.withValues(alpha: 0.88),
+      builder: (ctx) => Dialog.fullscreen(
+        backgroundColor: const Color(0xFF2E2E2E),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text(
+                  'Give your playlist a name',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              ),
+                const SizedBox(height: 28),
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  maxLength: 50,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  cursorColor: const Color(0xFF1ED760),
+                  decoration: const InputDecoration(
+                    counterText: '',
+                    hintText: 'My playlist',
+                    hintStyle: TextStyle(color: Color(0xFF8E8E8E)),
+                    enabledBorder: UnderlineInputBorder(
+                      borderSide: BorderSide(color: Color(0xFF7A7A7A)),
+                    ),
+                    focusedBorder: UnderlineInputBorder(
+                      borderSide: BorderSide(color: Colors.white, width: 1.5),
+                    ),
+                  ),
+                  onSubmitted: (val) => Navigator.of(ctx).pop(val.trim()),
+                ),
+                const SizedBox(height: 36),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Color(0xFF7A7A7A)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 28,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      child: const Text(
+                        'Cancel',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1ED760),
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 30,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      child: const Text(
+                        'Create',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-        actionsAlignment: MainAxisAlignment.spaceEvenly,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(
-                color: Color(0xFF9E9E9E),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1DB954),
-              foregroundColor: Colors.black,
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            child: const Text(
-              'Create',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
       ),
     );
     ctrl.dispose();
@@ -567,10 +584,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await widget.storage.savePlaylists(updated);
   }
 
-  void _playMedia(MediaItem item, List<MediaItem> queue) {
-    _playbackController.playItem(item, queue: queue);
-    // Videos open directly into the full-view player.
-    if (item.isVideo) {
+  void _playMedia(
+    MediaItem item,
+    List<MediaItem> queue, {
+    bool openDetail = false,
+    bool previewOnly = false,
+  }) {
+    _playbackController.playItem(
+      item,
+      queue: queue,
+      previewOnly: previewOnly,
+    );
+    // Videos and explicit detail requests open directly into the full-view player.
+    if (item.isVideo || openDetail) {
       _openNowPlaying();
     }
   }
@@ -826,6 +852,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           },
           onAddToAnotherPlaylist: (item) => _addMultipleToPlaylist([item]),
           onExcludeItem: _removeFromImported,
+          playlistId: playlist.id,
+          customCoverPath: playlist.customCoverPath,
+          onRenamePlaylist: (newName) async {
+            final updated = _playlists
+                .map((pl) => pl.id == playlist.id ? pl.copyWith(name: newName) : pl)
+                .toList();
+            setState(() => _playlists = updated);
+            await widget.storage.savePlaylists(updated);
+          },
+          onUpdateCover: (coverPath) async {
+            final updated = _playlists
+                .map(
+                  (pl) => pl.id == playlist.id
+                      ? (coverPath == null
+                          ? pl.copyWith(clearCustomCover: true)
+                          : pl.copyWith(customCoverPath: coverPath))
+                      : pl,
+                )
+                .toList();
+            setState(() => _playlists = updated);
+            await widget.storage.savePlaylists(updated);
+          },
           miniPlayer: _buildMiniPlayer(),
         ),
       ),
@@ -841,6 +889,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           importedPaths: _importedPaths,
           onImportItems: _importItems,
           onAddToPlaylist: _addMultipleToPlaylist,
+          onPlayItem: (item, queue) {
+            final isImported = _importedPaths.contains(item.path);
+            _playMedia(
+              item,
+              queue,
+              openDetail: true,
+              previewOnly: !isImported,
+            );
+          },
+          onExitStopPreview: () {
+            final current = _playbackController.currentItem;
+            if (current != null && !_importedPaths.contains(current.path)) {
+              _playbackController.stop();
+            }
+          },
+          miniPlayer: _buildMiniPlayer(),
+        ),
+      ),
+    );
+  }
+
+  void _openAnalyticsPage() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final imported = _allDetectedMedia
+        .where((e) => _importedPaths.contains(e.path))
+        .toList();
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        ListeningStatsPage(
+          storage: widget.storage,
+          allMedia: imported.isNotEmpty ? imported : _allDetectedMedia,
+          artistImages: _artistImages,
           onPlayItem: _playMedia,
           miniPlayer: _buildMiniPlayer(),
         ),
@@ -850,14 +930,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _openViewAccountPage() {
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final imported = _allDetectedMedia
+        .where((e) => _importedPaths.contains(e.path))
+        .toList();
     Navigator.of(context).push(
       meloSmoothRoute<void>(
         ViewAccountPage(
           account: _account,
           storage: widget.storage,
+          allMedia: imported.isNotEmpty ? imported : _allDetectedMedia,
+          playCounts: _playCounts,
+          playlistCount: _playlists.length,
+          artistImages: _artistImages,
           onAccountUpdated: (updated) {
             if (mounted) setState(() => _account = updated);
           },
+          onArtistImagesUpdated: (updated) {
+            if (mounted) setState(() => _artistImages = updated);
+          },
+          onPlayItem: _playMedia,
+          onOpenAnalytics: _openAnalyticsPage,
         ),
       ),
     );
@@ -877,6 +969,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             await widget.storage.saveAccentColor(argb);
           },
           onOpenViewAccount: _openViewAccountPage,
+          onOpenAnalytics: _openAnalyticsPage,
           onOpenDetectedMedia: _openDetectedMediaPage,
           onRescanMedia: _scanForMedia,
           onPlayItem: _playMedia,
@@ -900,13 +993,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final importedItems = _allDetectedMedia
         .where((e) => _importedPaths.contains(e.path))
         .toList();
-    final mediaByPath = {for (final m in _allDetectedMedia) m.path: m};
+    final importedByPath = {for (final m in importedItems) m.path: m};
     final recentlyPlayedItems = _recentPlayedPaths
-        .map((p) => mediaByPath[p])
+        .map((p) => importedByPath[p])
         .whereType<MediaItem>()
         .take(10)
         .toList();
-    final onRepeatItems = _allDetectedMedia
+    final onRepeatItems = importedItems
         .where((m) => (_playCounts[m.path] ?? 0) > 0)
         .toList()
       ..sort(
@@ -944,9 +1037,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 SearchTab(
                   mediaItems: importedItems,
+                  allMedia: _allDetectedMedia,
+                  playlists: _playlists,
+                  artistImages: _artistImages,
                   likedPaths: _likedPaths,
                   onPlayItem: _playMedia,
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+                  onOpenPlaylist: _openPlaylistPage,
+                  onOpenArtistGroup: _openGroupPage,
                 ),
                 LibraryTab(
                   account: _account,

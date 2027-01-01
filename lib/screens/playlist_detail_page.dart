@@ -1,8 +1,12 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 import '../services/playback_controller.dart';
 import '../widgets/media_artwork.dart';
+import '../widgets/playlist_collage.dart';
 
 /// Spotify-style Playlist / Liked Songs detail page with Add, Sort, Select,
 /// Shuffle, Loop, Mixed Mode, 3-dots menu, and long-press actions.
@@ -19,6 +23,10 @@ class PlaylistDetailPage extends StatefulWidget {
     required this.onRemoveFromPlaylist,
     required this.onAddToAnotherPlaylist,
     required this.onExcludeItem,
+    this.playlistId,
+    this.customCoverPath,
+    this.onRenamePlaylist,
+    this.onUpdateCover,
     this.miniPlayer,
   });
 
@@ -32,6 +40,10 @@ class PlaylistDetailPage extends StatefulWidget {
   final Future<void> Function(MediaItem item) onRemoveFromPlaylist;
   final Future<void> Function(MediaItem item) onAddToAnotherPlaylist;
   final Future<void> Function(MediaItem item) onExcludeItem;
+  final String? playlistId;
+  final String? customCoverPath;
+  final Future<void> Function(String newName)? onRenamePlaylist;
+  final Future<void> Function(String? coverPath)? onUpdateCover;
   final Widget? miniPlayer;
 
   @override
@@ -40,6 +52,8 @@ class PlaylistDetailPage extends StatefulWidget {
 
 class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   late List<MediaItem> _items;
+  late String _title;
+  String? _customCoverPath;
   String _sortMode = 'Recent';
   bool _selectMode = false;
   final Set<String> _selectedPaths = {};
@@ -50,6 +64,70 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   void initState() {
     super.initState();
     _items = List<MediaItem>.from(widget.items);
+    _title = widget.title;
+    _customCoverPath = widget.customCoverPath;
+  }
+
+  Future<void> _openRenameDialog() async {
+    if (widget.onRenamePlaylist == null) return;
+    final ctrl = TextEditingController(text: _title);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Edit Playlist Name',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 50,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(counterText: ''),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Color(0xFF9E9E9E)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1DB954),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName == null || newName.isEmpty) return;
+    await widget.onRenamePlaylist!(newName);
+    if (mounted) setState(() => _title = newName);
+  }
+
+  Future<void> _openCoverEditor() async {
+    if (widget.onUpdateCover == null) return;
+    final result = await Navigator.of(context).push<_CoverEditResult>(
+      MaterialPageRoute<_CoverEditResult>(
+        builder: (_) => _PlaylistCoverEditorPage(
+          items: _items,
+          initialCoverPath: _customCoverPath,
+          playlistId: widget.playlistId ?? _title,
+        ),
+      ),
+    );
+    if (result == null) return;
+    await widget.onUpdateCover!(result.coverPath);
+    if (mounted) {
+      setState(() => _customCoverPath = result.coverPath);
+    }
   }
 
   void _applySort(String mode) {
@@ -89,16 +167,20 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       builder: (ctx) {
         final chosen = <String>{};
         var sheetQuery = '';
+        var typeFilter = 'All'; // 'All', 'Songs', 'Videos'
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final filteredCandidates = sheetQuery.isEmpty
-                ? candidates
-                : candidates.where((e) {
-                    final q = sheetQuery.toLowerCase();
-                    return e.title.toLowerCase().contains(q) ||
-                        e.artist.toLowerCase().contains(q) ||
-                        e.album.toLowerCase().contains(q);
-                  }).toList();
+            final filteredCandidates = candidates.where((e) {
+              if (typeFilter == 'Songs' && !e.isAudio) return false;
+              if (typeFilter == 'Videos' && !e.isVideo) return false;
+              if (sheetQuery.isNotEmpty) {
+                final q = sheetQuery.toLowerCase();
+                return e.title.toLowerCase().contains(q) ||
+                    e.artist.toLowerCase().contains(q) ||
+                    e.album.toLowerCase().contains(q);
+              }
+              return true;
+            }).toList();
             return SafeArea(
               child: SizedBox(
                 height: MediaQuery.sizeOf(ctx).height * 0.75,
@@ -110,7 +192,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Add to ${widget.title}',
+                              'Add to $_title',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -145,11 +227,49 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                             setModalState(() => sheetQuery = v.trim()),
                         style: const TextStyle(color: Colors.white, fontSize: 14),
                         decoration: InputDecoration(
-                          hintText: 'Search detected songs or videos...',
+                          hintText: typeFilter == 'All'
+                              ? 'Search detected songs or videos...'
+                              : 'Search $typeFilter only...',
                           hintStyle: const TextStyle(color: Color(0xFF8E8E8E)),
                           prefixIcon: const Icon(
                             Icons.search_rounded,
                             color: Color(0xFF8E8E8E),
+                          ),
+                          suffixIcon: PopupMenuButton<String>(
+                            tooltip: 'Filter Songs or Videos',
+                            color: const Color(0xFF282828),
+                            initialValue: typeFilter,
+                            onSelected: (val) =>
+                                setModalState(() => typeFilter = val),
+                            icon: Icon(
+                              Icons.tune_rounded,
+                              color: typeFilter == 'All'
+                                  ? const Color(0xFFBDBDBD)
+                                  : const Color(0xFF1DB954),
+                            ),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'All',
+                                child: Text(
+                                  'All Media',
+                                  style: TextStyle(color: Colors.white),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'Songs',
+                                child: Text(
+                                  'Songs Only',
+                                  style: TextStyle(color: Colors.white),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'Videos',
+                                child: Text(
+                                  'Videos Only',
+                                  style: TextStyle(color: Colors.white),
+                                ),
+                              ),
+                            ],
                           ),
                           filled: true,
                           fillColor: const Color(0xFF2A2A2A),
@@ -464,10 +584,37 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         title: Text(
-          widget.title,
+          _title,
           style: const TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [
+          if (widget.onRenamePlaylist != null || widget.onUpdateCover != null)
+            PopupMenuButton<String>(
+              color: const Color(0xFF282828),
+              icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+              onSelected: (val) {
+                if (val == 'rename') _openRenameDialog();
+                if (val == 'cover') _openCoverEditor();
+              },
+              itemBuilder: (_) => [
+                if (widget.onRenamePlaylist != null)
+                  const PopupMenuItem(
+                    value: 'rename',
+                    child: Text(
+                      'Edit playlist name',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                if (widget.onUpdateCover != null)
+                  const PopupMenuItem(
+                    value: 'cover',
+                    child: Text(
+                      'Change cover / banner',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+              ],
+            ),
           if (_selectMode && _selectedPaths.isNotEmpty)
             IconButton(
               tooltip: 'Remove selected',
@@ -508,13 +655,61 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    widget.title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
+                  Center(
+                    child: GestureDetector(
+                      onTap:
+                          widget.onUpdateCover != null ? _openCoverEditor : null,
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          PlaylistCollage(
+                            items: _items,
+                            customCoverPath: _customCoverPath,
+                            size: 168,
+                            borderRadius: 12,
+                          ),
+                          if (widget.onUpdateCover != null)
+                            Container(
+                              margin: const EdgeInsets.all(6),
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.72),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.edit_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _title,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      if (widget.onRenamePlaylist != null)
+                        IconButton(
+                          tooltip: 'Edit playlist name',
+                          onPressed: _openRenameDialog,
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: Color(0xFFBDBDBD),
+                            size: 20,
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -781,6 +976,148 @@ class _OptionTile extends StatelessWidget {
       leading: Icon(icon, color: iconColor),
       title: Text(label, style: const TextStyle(color: Colors.white)),
       onTap: onTap,
+    );
+  }
+}
+
+class _CoverEditResult {
+  const _CoverEditResult(this.coverPath);
+  final String? coverPath;
+}
+
+class _PlaylistCoverEditorPage extends StatefulWidget {
+  const _PlaylistCoverEditorPage({
+    required this.items,
+    required this.initialCoverPath,
+    required this.playlistId,
+  });
+
+  final List<MediaItem> items;
+  final String? initialCoverPath;
+  final String playlistId;
+
+  @override
+  State<_PlaylistCoverEditorPage> createState() =>
+      _PlaylistCoverEditorPageState();
+}
+
+class _PlaylistCoverEditorPageState extends State<_PlaylistCoverEditorPage> {
+  String? _coverPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _coverPath = widget.initialCoverPath;
+  }
+
+  Future<void> _pickCoverImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 88,
+      );
+      if (picked == null || picked.path.isEmpty) return;
+
+      var savedPath = picked.path;
+      try {
+        final appDir = await getApplicationSupportDirectory();
+        final ext = picked.path.contains('.')
+            ? picked.path.substring(picked.path.lastIndexOf('.'))
+            : '.png';
+        final safeId = widget.playlistId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+        final target = File(
+          '${appDir.path}/playlist_cover_${safeId}_${DateTime.now().millisecondsSinceEpoch}$ext',
+        );
+        await File(picked.path).copy(target.path);
+        savedPath = target.path;
+      } catch (_) {}
+
+      if (mounted) {
+        setState(() => _coverPath = savedPath);
+        Navigator.of(context).pop(_CoverEditResult(savedPath));
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF5D462F),
+              Color(0xFF2B2118),
+              Color(0xFF121212),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(_CoverEditResult(_coverPath)),
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                    size: 26,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              PlaylistCollage(
+                items: widget.items,
+                customCoverPath: _coverPath,
+                size: 250,
+                borderRadius: 6,
+              ),
+              const SizedBox(height: 40),
+              ElevatedButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(const _CoverEditResult(null)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF121212),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 32,
+                    vertical: 15,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                child: const Text(
+                  'Create cover art',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: _pickCoverImage,
+                child: const Text(
+                  'Change cover image',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+              const Spacer(flex: 2),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

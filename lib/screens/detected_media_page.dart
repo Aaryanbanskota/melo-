@@ -3,7 +3,7 @@ import '../models/media_item.dart';
 import '../widgets/media_artwork.dart';
 
 /// Displays all auto-detected songs and videos on the device.
-/// Supports todo-style multi-selection and double-tap import dialogs.
+/// Supports search, todo-style multi-selection, preview playback, and double-tap import.
 class DetectedMediaPage extends StatefulWidget {
   const DetectedMediaPage({
     super.key,
@@ -12,6 +12,7 @@ class DetectedMediaPage extends StatefulWidget {
     required this.onImportItems,
     required this.onAddToPlaylist,
     required this.onPlayItem,
+    this.onExitStopPreview,
     this.miniPlayer,
   });
 
@@ -20,6 +21,7 @@ class DetectedMediaPage extends StatefulWidget {
   final Future<void> Function(List<MediaItem> items) onImportItems;
   final Future<void> Function(List<MediaItem> items) onAddToPlaylist;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
+  final VoidCallback? onExitStopPreview;
   final Widget? miniPlayer;
 
   @override
@@ -28,12 +30,27 @@ class DetectedMediaPage extends StatefulWidget {
 
 class _DetectedMediaPageState extends State<DetectedMediaPage> {
   final Set<String> _selectedPaths = {};
+  final TextEditingController _searchCtrl = TextEditingController();
   String _filter = 'All';
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    widget.onExitStopPreview?.call();
+    super.dispose();
+  }
 
   List<MediaItem> get _filtered {
     return widget.allMedia.where((item) {
-      if (_filter == 'Songs') return item.isAudio;
-      if (_filter == 'Videos') return item.isVideo;
+      if (_filter == 'Songs' && !item.isAudio) return false;
+      if (_filter == 'Videos' && !item.isVideo) return false;
+      if (_query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        return item.title.toLowerCase().contains(q) ||
+            item.artist.toLowerCase().contains(q) ||
+            item.album.toLowerCase().contains(q);
+      }
       return true;
     }).toList();
   }
@@ -161,6 +178,41 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v.trim()),
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Search detected songs, artists, or videos...',
+                hintStyle: const TextStyle(color: Color(0xFF8E8E8E)),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  color: Color(0xFF8E8E8E),
+                ),
+                suffixIcon: _query.isNotEmpty
+                    ? IconButton(
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Color(0xFF8E8E8E),
+                        ),
+                      )
+                    : null,
+                filled: true,
+                fillColor: const Color(0xFF222222),
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Row(
               children: ['All', 'Songs', 'Videos'].map((chip) {
                 final selected = _filter == chip;
