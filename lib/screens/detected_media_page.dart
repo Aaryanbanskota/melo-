@@ -38,12 +38,18 @@ class DetectedMediaPage extends StatefulWidget {
 class _DetectedMediaPageState extends State<DetectedMediaPage> {
   final Set<String> _selectedPaths = {};
   final TextEditingController _searchCtrl = TextEditingController();
+  late final ValueNotifier<Set<String>> _fallbackLikedNotifier =
+      ValueNotifier<Set<String>>(const {});
+  late final ValueNotifier<Set<String>> _fallbackImportedNotifier =
+      ValueNotifier<Set<String>>(widget.importedPaths);
   String _filter = 'All';
   String _query = '';
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _fallbackLikedNotifier.dispose();
+    _fallbackImportedNotifier.dispose();
     widget.onExitStopPreview?.call();
     super.dispose();
   }
@@ -168,9 +174,9 @@ class _DetectedMediaPageState extends State<DetectedMediaPage> {
   @override
   Widget build(BuildContext context) {
     final likedListenable =
-        widget.likedPathsNotifier ?? ValueNotifier<Set<String>>(const {});
+        widget.likedPathsNotifier ?? _fallbackLikedNotifier;
     final importedListenable =
-        widget.importedPathsNotifier ?? ValueNotifier<Set<String>>(widget.importedPaths);
+        widget.importedPathsNotifier ?? _fallbackImportedNotifier;
 
     return ValueListenableBuilder<Set<String>>(
       valueListenable: likedListenable,
