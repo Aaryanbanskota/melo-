@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/media_item.dart';
@@ -135,6 +136,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final showAll = await widget.storage.loadShowAllInLibrary();
     final firstShown = await widget.storage.loadFirstImportPromptShown();
     final accent = await widget.storage.loadAccentColor();
+    final oledBlack = await widget.storage.loadOledBlack();
+    final (eqPreset, eqBass) = await widget.storage.loadEqualizer();
     final (queuePaths, currentPath) = await widget.storage.loadQueue();
     final (recentPaths, counts) = await widget.storage.loadPlayStats();
     final artistImages = await widget.storage.loadArtistImages();
@@ -155,6 +158,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _accentColorValue = accent;
     });
     meloAccentNotifier.value = Color(accent);
+    meloOledBlackNotifier.value = oledBlack;
+    if (eqPreset != 'Flat' || eqBass > 0) {
+      unawaited(
+        _playbackController.setEqualizer(
+          preset: eqPreset,
+          bassStrength: eqBass,
+        ),
+      );
+    }
 
     if (queuePaths.isNotEmpty) {
       final restored = appliedCached
@@ -1727,8 +1739,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             (_playCounts[b.path] ?? 0).compareTo(_playCounts[a.path] ?? 0),
       );
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF121212),
+    return ValueListenableBuilder<bool>(
+      valueListenable: meloOledBlackNotifier,
+      builder: (context, oled, _) {
+        return Scaffold(
+          backgroundColor: oled ? Colors.black : const Color(0xFF121212),
       body: SafeArea(
         bottom: false,
         child: Stack(
@@ -1837,7 +1852,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           );
         },
         type: BottomNavigationBarType.fixed,
-        backgroundColor: const Color(0xFF121212),
+        backgroundColor: oled ? Colors.black : const Color(0xFF121212),
         selectedItemColor: Colors.white,
         unselectedItemColor: const Color(0xFF8E8E8E),
         selectedFontSize: 11,
@@ -1863,6 +1878,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }

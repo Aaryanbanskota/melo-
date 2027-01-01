@@ -205,7 +205,9 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
                     mp.setVolume(0.2f, 0.2f)
                     mp.start()
                     fadeInVolume(mp)
-                    attachAudioEffects(mp.audioSessionId)
+                    handler.postDelayed({
+                        if (mediaPlayer === mp) attachAudioEffects(mp.audioSessionId)
+                    }, 120)
                     mediaSession?.setMetadata(
                         MediaMetadata.Builder()
                             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
@@ -316,32 +318,43 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
     private fun attachAudioEffects(sessionId: Int) {
         try {
             equalizer?.release()
-            equalizer = Equalizer(0, sessionId).apply {
+            equalizer = Equalizer(100, sessionId).apply {
                 val bands = numberOfBands.toInt()
                 val range = bandLevelRange
                 val minLvl = range[0].toInt()
                 val maxLvl = range[1].toInt()
                 val mid = (minLvl + maxLvl) / 2
-                val boost = ((maxLvl - mid) * 0.65).toInt()
-                val cut = ((mid - minLvl) * 0.35).toInt()
+                val strongBoost = ((maxLvl - mid) * 0.92).toInt()
+                val boost = ((maxLvl - mid) * 0.70).toInt()
+                val cut = ((mid - minLvl) * 0.45).toInt()
 
                 for (i in 0 until bands) {
                     val level = when (currentEqPreset) {
-                        "Bass Boost" -> if (i <= 1) mid + boost else mid
+                        "Bass Boost" -> if (i == 0) mid + strongBoost else if (i == 1) mid + boost else mid - (cut / 2)
                         "Vocal" -> if (i in 1..2) mid + boost else mid - cut
-                        "Rock" -> if (i == 0 || i == bands - 1) mid + boost else mid - (cut / 2)
-                        "Pop" -> if (i == 1 || i == bands - 2) mid + (boost / 2) else mid
+                        "Rock" -> if (i == 0 || i == bands - 1) mid + strongBoost else mid - (cut / 2)
+                        "Pop" -> if (i == 1 || i == bands - 2) mid + boost else mid
                         else -> mid
                     }
                     setBandLevel(i.toShort(), level.coerceIn(minLvl, maxLvl).toShort())
                 }
-                enabled = currentEqPreset != "Flat"
+                // Also apply bass boost into lowest band if user raised Bass Boost slider
+                if (currentBassStrength > 0 && bands > 0) {
+                    val extra = ((maxLvl - mid) * (currentBassStrength / 1000.0)).toInt()
+                    val cur0 = getBandLevel(0).toInt()
+                    setBandLevel(0.toShort(), (cur0 + extra).coerceIn(minLvl, maxLvl).toShort())
+                    if (bands > 1) {
+                        val cur1 = getBandLevel(1.toShort()).toInt()
+                        setBandLevel(1.toShort(), (cur1 + (extra * 0.6).toInt()).coerceIn(minLvl, maxLvl).toShort())
+                    }
+                }
+                enabled = currentEqPreset != "Flat" || currentBassStrength > 0
             }
         } catch (_: Exception) {}
 
         try {
             bassBoost?.release()
-            bassBoost = BassBoost(0, sessionId).apply {
+            bassBoost = BassBoost(100, sessionId).apply {
                 if (strengthSupported) {
                     setStrength(currentBassStrength.toShort())
                 }

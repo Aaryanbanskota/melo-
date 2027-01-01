@@ -273,20 +273,34 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                   ? const Duration(milliseconds: 200)
                   : Duration.zero,
               transform: Matrix4.translationValues(0, _dragOffset, 0),
-              child: Scaffold(
-                body: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color.lerp(const Color(0xFF181818), _glowColor, 0.35)!,
-                        const Color(0xFF121212),
-                        const Color(0xFF0A0A0A),
-                      ],
+              child: ValueListenableBuilder<bool>(
+                valueListenable: meloOledBlackNotifier,
+                builder: (context, oled, child) {
+                  return Scaffold(
+                    backgroundColor: oled ? Colors.black : const Color(0xFF121212),
+                    body: Container(
+                      decoration: oled
+                          ? const BoxDecoration(color: Colors.black)
+                          : BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color.lerp(
+                                    const Color(0xFF181818),
+                                    _glowColor,
+                                    0.35,
+                                  )!,
+                                  const Color(0xFF121212),
+                                  const Color(0xFF0A0A0A),
+                                ],
+                              ),
+                            ),
+                      child: child,
                     ),
-                  ),
-                  child: SafeArea(
+                  );
+                },
+                child: SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 20,
@@ -605,10 +619,12 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
 
                           const SizedBox(height: 12),
 
-                          // Bottom Video Utility Row (Audio, Speed, Loop, Fullscreen)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
+                          // Bottom Video Utility Row (Audio, Speed, Loop, A-B Loop, Audio-Only, Fullscreen)
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
                               TextButton.icon(
                                 onPressed: _triggerAudioControl,
                                 icon: const Icon(
@@ -705,6 +721,36 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                                 ),
                               ),
                               TextButton.icon(
+                                onPressed: () {
+                                  if (widget.controller.loopA == null) {
+                                    widget.controller.setLoopA();
+                                  } else if (widget.controller.loopB == null) {
+                                    widget.controller.setLoopB();
+                                  } else {
+                                    widget.controller.clearABLoop();
+                                  }
+                                },
+                                icon: Icon(
+                                  Icons.repeat_on_outlined,
+                                  size: 18,
+                                  color: widget.controller.loopA != null
+                                      ? accent
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                                label: Text(
+                                  widget.controller.loopA == null
+                                      ? 'A-B'
+                                      : widget.controller.loopB == null
+                                          ? 'A→B'
+                                          : 'A-B ✓',
+                                  style: TextStyle(
+                                    color: widget.controller.loopA != null
+                                        ? accent
+                                        : const Color(0xFFBDBDBD),
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
                                 onPressed: _openFullscreen,
                                 icon: const Icon(
                                   Icons.fullscreen_rounded,
@@ -721,14 +767,14 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                               ),
                             ],
                           ),
+                          ),
                         ],
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
+            );
         },
       ),
     );

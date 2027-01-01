@@ -66,6 +66,8 @@ class PlaybackController extends ChangeNotifier {
   bool _inBackground = false;
   String _eqPreset = 'Flat';
   int _bassStrength = 0;
+  Duration? _loopA;
+  Duration? _loopB;
   Duration _duration = Duration.zero;
   double _playbackSpeed = 1.0;
   double _volume = 1.0;
@@ -79,6 +81,28 @@ class PlaybackController extends ChangeNotifier {
   bool get crossfadeEnabled => _crossfadeEnabled;
   String get eqPreset => _eqPreset;
   int get bassStrength => _bassStrength;
+  Duration? get loopA => _loopA;
+  Duration? get loopB => _loopB;
+
+  void setLoopA() {
+    _loopA = position;
+    if (_loopB != null && _loopB! <= _loopA!) _loopB = null;
+    notifyListeners();
+  }
+
+  void setLoopB() {
+    _loopA ??= Duration.zero;
+    if (position > _loopA!) {
+      _loopB = position;
+      notifyListeners();
+    }
+  }
+
+  void clearABLoop() {
+    _loopA = null;
+    _loopB = null;
+    notifyListeners();
+  }
 
   void toggleCrossfade() {
     _crossfadeEnabled = !_crossfadeEnabled;
@@ -101,14 +125,67 @@ class PlaybackController extends ChangeNotifier {
   }) async {
     _eqPreset = preset;
     _bassStrength = bassStrength.clamp(0, 1000);
+    unawaited(storage?.saveEqualizer(_eqPreset, _bassStrength));
     notifyListeners();
-    if (enablePlatformAudio && Platform.isAndroid) {
+    if (!enablePlatformAudio) return;
+    if (Platform.isAndroid) {
       try {
         await _bgAudioChannel.invokeMethod('setEqualizer', {
           'preset': _eqPreset,
           'bass': _bassStrength,
         });
       } catch (_) {}
+    } else if (Platform.isLinux && _currentItem != null && _isPlaying) {
+      final pos = position;
+      final gen = ++_playGeneration;
+      await _stopActiveBackend();
+      _isPlaying = true;
+      await _startLinuxPlayback(
+        _currentItem!,
+        startAt: pos,
+        gen: gen,
+        skipVideoFrames: _audioOnlyVideo,
+      );
+    }
+  }
+
+  String? _buildLinuxAudioFilter() {
+    final filters = <String>[];
+    if (_playbackSpeed != 1.0) {
+      filters.add('atempo=${_playbackSpeed.toStringAsFixed(2)}');
+    }
+    switch (_eqPreset) {
+      case 'Bass Boost':
+        filters.add('bass=g=8:f=90:w=0.6');
+        break;
+      case 'Vocal':
+        filters.add('equalizer=f=1200:t=q:w=1.2:g=5');
+        filters.add('equalizer=f=250:t=q:w=1.0:g=-3');
+        break;
+      case 'Rock':
+        filters.add('bass=g=5:f=90:w=0.6');
+        filters.add('treble=g=5:f=6000:w=0.6');
+        break;
+      case 'Pop':
+        filters.add('equalizer=f=1000:t=q:w=1.5:g=3');
+        filters.add('treble=g=3:f=5000:w=0.6');
+        break;
+    }
+    if (_bassStrength > 0) {
+      final gain = (_bassStrength / 1000.0) * 10.0;
+      filters.add('bass=g=${gain.toStringAsFixed(1)}:f=85:w=0.65');
+    }
+    return filters.isEmpty ? null : filters.join(',');
+  }
+
+  void _saveCurrentResumePosition() {
+    final item = _currentItem;
+    if (item == null || _isPreviewOnly) return;
+    if (item.isVideo || _duration.inMinutes >= 5) {
+      final posMs = positionNotifier.value.inMilliseconds;
+      final durMs = _duration.inMilliseconds;
+      final saveMs = (durMs > 0 && posMs >= durMs - 5000) ? 0 : posMs;
+      unawaited(storage?.saveResumePositionMs(item.path, saveMs));
     }
   }
 
@@ -304,11 +381,14 @@ class PlaybackController extends ChangeNotifier {
     bool previewOnly = false,
     bool audioOnly = false,
   }) async {
+    _saveCurrentResumePosition();
     _flushListeningSeconds();
     final gen = ++_playGeneration;
     _currentItem = item;
     _isPreviewOnly = previewOnly;
     _audioOnlyVideo = audioOnly;
+    _loopA = null;
+    _loopB = null;
     _hasActiveBackend = false;
     if (queue != null && queue.isNotEmpty) {
       _queue = List<MediaItem>.from(queue);
@@ -346,10 +426,18 @@ class PlaybackController extends ChangeNotifier {
     );
     if (_disposed || gen != _playGeneration) return;
 
+    final resumeMs = (!previewOnly && !audioOnly && storage != null)
+        ? await storage!.loadResumePositionMs(item.path)
+        : 0;
+    if (_disposed || gen != _playGeneration) return;
+    final resumeAt = resumeMs > 5000
+        ? Duration(milliseconds: resumeMs)
+        : Duration.zero;
+
     if (Platform.isLinux) {
       await _startLinuxPlayback(
         item,
-        startAt: Duration.zero,
+        startAt: resumeAt,
         gen: gen,
         skipVideoFrames: audioOnly,
       );
@@ -362,6 +450,12 @@ class PlaybackController extends ChangeNotifier {
         'artist': item.artist,
         'loop': _repeatMode == MeloRepeatMode.one,
       });
+      if (resumeAt > Duration.zero) {
+        await _bgAudioChannel.invokeMethod('seek', {
+          'positionMs': resumeAt.inMilliseconds,
+        });
+        positionNotifier.value = resumeAt;
+      }
       if (_eqPreset != 'Flat' || _bassStrength > 0) {
         unawaited(
           setEqualizer(preset: _eqPreset, bassStrength: _bassStrength),
@@ -376,7 +470,7 @@ class PlaybackController extends ChangeNotifier {
         _startPositionTicker();
         notifyListeners();
       } else {
-        await _startMobilePlayback(item, gen: gen);
+        await _startMobilePlayback(item, gen: gen, startAt: resumeAt);
       }
     }
   }
@@ -437,16 +531,14 @@ class PlaybackController extends ChangeNotifier {
       final isGif = item.extension.toLowerCase() == 'gif';
 
       if (!isGif) {
+        final af = _buildLinuxAudioFilter();
         // Always headless (-nodisp) so no external window ever pops up.
         final proc = await Process.start('ffplay', [
           '-nodisp',
           '-autoexit',
           '-loglevel',
           'quiet',
-          if (_playbackSpeed != 1.0) ...[
-            '-af',
-            'atempo=${_playbackSpeed.toStringAsFixed(2)}',
-          ],
+          if (af != null) ...['-af', af],
           ...ssArgs,
           item.path,
         ]);
@@ -589,7 +681,11 @@ class PlaybackController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _startMobilePlayback(MediaItem item, {required int gen}) async {
+  Future<void> _startMobilePlayback(
+    MediaItem item, {
+    required int gen,
+    Duration startAt = Duration.zero,
+  }) async {
     try {
       final vc = VideoPlayerController.file(File(item.path));
       _mobileController = vc;
@@ -600,6 +696,10 @@ class PlaybackController extends ChangeNotifier {
       }
       _hasActiveBackend = true;
       _duration = vc.value.duration;
+      if (startAt > Duration.zero && startAt < _duration) {
+        await vc.seekTo(startAt);
+        positionNotifier.value = startAt;
+      }
       await vc.setLooping(_repeatMode == MeloRepeatMode.one);
       await vc.setPlaybackSpeed(_playbackSpeed);
       await vc.setVolume(_volume);
@@ -609,6 +709,9 @@ class PlaybackController extends ChangeNotifier {
       vc.addListener(() {
         if (_disposed || _mobileController != vc || _isSeekingMobile) return;
         positionNotifier.value = vc.value.position;
+        if (_loopA != null && _loopB != null && vc.value.position >= _loopB!) {
+          unawaited(seek(_loopA!));
+        }
         final vcDur = vc.value.duration;
         if (vcDur > Duration.zero && _duration != vcDur) {
           _duration = vcDur;
@@ -654,6 +757,11 @@ class PlaybackController extends ChangeNotifier {
               notifyListeners();
             }
             positionNotifier.value = Duration(milliseconds: posMs);
+            if (_loopA != null &&
+                _loopB != null &&
+                positionNotifier.value >= _loopB!) {
+              unawaited(seek(_loopA!));
+            }
           } catch (_) {}
         } else {
           final stepMs = (250 * _playbackSpeed).round();
@@ -662,6 +770,9 @@ class PlaybackController extends ChangeNotifier {
             nextPos = _duration;
           }
           positionNotifier.value = nextPos;
+          if (_loopA != null && _loopB != null && nextPos >= _loopB!) {
+            unawaited(seek(_loopA!));
+          }
         }
       },
     );
@@ -688,6 +799,7 @@ class PlaybackController extends ChangeNotifier {
       _playStartedAt = DateTime.now();
     } else {
       _flushListeningSeconds();
+      _saveCurrentResumePosition();
     }
     notifyListeners();
 
@@ -880,6 +992,7 @@ class PlaybackController extends ChangeNotifier {
 
   /// Completely stops playback and clears the active player state.
   Future<void> stop() async {
+    _saveCurrentResumePosition();
     _flushListeningSeconds();
     _playGeneration++;
     _isPlaying = false;

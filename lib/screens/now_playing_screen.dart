@@ -7,6 +7,7 @@ import '../services/device_audio_detector.dart';
 import '../services/local_account_storage.dart';
 import '../services/lyrics_service.dart';
 import '../services/playback_controller.dart';
+import '../services/theme_accent.dart';
 import '../widgets/media_artwork.dart';
 
 /// Full-screen Music Player view with Dynamic Album Glow, Peek-Swipe Carousel,
@@ -763,12 +764,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge([
+        widget.controller,
+        meloOledBlackNotifier,
+        meloPocketModeNotifier,
+      ]),
       builder: (context, _) {
+        final oled = meloOledBlackNotifier.value;
+        final pocket = meloPocketModeNotifier.value;
         final item = widget.controller.currentItem;
         if (item == null) {
           return Scaffold(
-            backgroundColor: const Color(0xFF121212),
+            backgroundColor: oled || pocket ? Colors.black : const Color(0xFF121212),
             body: Center(
               child: TextButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -809,22 +816,27 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             curve: Curves.easeOutCubic,
             transform: Matrix4.translationValues(0, _dragOffset, 0),
             child: Scaffold(
-              backgroundColor: const Color(0xFF101010),
+              backgroundColor:
+                  oled || pocket ? Colors.black : const Color(0xFF101010),
               body: AnimatedContainer(
-                duration: const Duration(milliseconds: 420),
+                duration: pocket
+                    ? Duration.zero
+                    : const Duration(milliseconds: 420),
                 curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      _glowColor.withValues(alpha: 0.48),
-                      const Color(0xFF101010),
-                      const Color(0xFF101010),
-                    ],
-                    stops: const [0.0, 0.52, 1.0],
-                  ),
-                ),
+                decoration: oled || pocket
+                    ? const BoxDecoration(color: Colors.black)
+                    : BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            _glowColor.withValues(alpha: 0.48),
+                            const Color(0xFF101010),
+                            const Color(0xFF101010),
+                          ],
+                          stops: const [0.0, 0.52, 1.0],
+                        ),
+                      ),
                 child: SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1150,9 +1162,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
                       PopupMenuButton<double>(
                         color: const Color(0xFF282828),
                         onSelected: widget.controller.setPlaybackSpeed,
@@ -1223,6 +1237,57 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       ),
                       const SizedBox(width: 4),
                       TextButton.icon(
+                        onPressed: () {
+                          if (widget.controller.loopA == null) {
+                            widget.controller.setLoopA();
+                          } else if (widget.controller.loopB == null) {
+                            widget.controller.setLoopB();
+                          } else {
+                            widget.controller.clearABLoop();
+                          }
+                        },
+                        icon: Icon(
+                          Icons.repeat_on_outlined,
+                          size: 16,
+                          color: widget.controller.loopA != null
+                              ? const Color(0xFF1DB954)
+                              : const Color(0xFFBDBDBD),
+                        ),
+                        label: Text(
+                          widget.controller.loopA == null
+                              ? 'A-B'
+                              : widget.controller.loopB == null
+                                  ? 'A→B'
+                                  : 'A-B ✓',
+                          style: TextStyle(
+                            color: widget.controller.loopA != null
+                                ? const Color(0xFF1DB954)
+                                : const Color(0xFFBDBDBD),
+                          ),
+                        ),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: pocket
+                            ? 'Exit Pocket Low-Power Mode'
+                            : 'Pocket Low-Power Mode',
+                        onPressed: () {
+                          meloPocketModeNotifier.value =
+                              !meloPocketModeNotifier.value;
+                        },
+                        icon: Icon(
+                          Icons.battery_saver_rounded,
+                          size: 18,
+                          color: pocket
+                              ? const Color(0xFF1DB954)
+                              : const Color(0xFFBDBDBD),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      TextButton.icon(
                         onPressed: () => _openLyricsSheet(item),
                         icon: const Icon(Icons.lyrics_outlined, size: 16),
                         label: const Text('Lyrics'),
@@ -1242,6 +1307,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         ),
                       ),
                     ],
+                  ),
                   ),
                   const SizedBox(height: 8),
                 ],

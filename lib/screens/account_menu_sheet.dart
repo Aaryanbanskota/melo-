@@ -258,6 +258,57 @@ class _AccountMenuSheetState extends State<AccountMenuSheet> {
                 widget.onToggleShowAllInLibrary(val);
               },
             ),
+            ValueListenableBuilder<bool>(
+              valueListenable: meloOledBlackNotifier,
+              builder: (context, oled, _) {
+                return SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'OLED Pure Black Mode',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Use true #000000 background to save battery on OLED screens',
+                    style: TextStyle(color: Color(0xFF8E8E8E), fontSize: 12),
+                  ),
+                  value: oled,
+                  activeThumbColor: Color(_accentColorValue),
+                  onChanged: (val) {
+                    meloOledBlackNotifier.value = val;
+                    LocalAccountStorage().saveOledBlack(val);
+                  },
+                );
+              },
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: meloPocketModeNotifier,
+              builder: (context, pocket, _) {
+                return SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Pocket / Low-Power Mode',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Minimal black player UI with zero glow animations',
+                    style: TextStyle(color: Color(0xFF8E8E8E), fontSize: 12),
+                  ),
+                  value: pocket,
+                  activeThumbColor: Color(_accentColorValue),
+                  onChanged: (val) {
+                    meloPocketModeNotifier.value = val;
+                  },
+                );
+              },
+            ),
             const Padding(
               padding: EdgeInsets.only(top: 8, bottom: 2),
               child: Text(

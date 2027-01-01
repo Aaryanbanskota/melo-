@@ -5,3 +5,9 @@ import 'package:flutter/material.dart';
 final ValueNotifier<Color> meloAccentNotifier = ValueNotifier<Color>(
   const Color(0xFF1DB954),
 );
+
+/// Pure OLED `#000000` battery-saver mode notifier.
+final ValueNotifier<bool> meloOledBlackNotifier = ValueNotifier<bool>(false);
+
+/// Audio-only Pocket / Low-Power mode notifier (disables animations & dims UI).
+final ValueNotifier<bool> meloPocketModeNotifier = ValueNotifier<bool>(false);

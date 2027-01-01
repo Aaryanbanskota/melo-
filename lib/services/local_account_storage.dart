@@ -56,6 +56,10 @@ class LocalAccountStorage {
   static const _keyAccentColor = 'melo_accent_color_v1';
   static const _keyArtistImages = 'melo_artist_images_v1';
   static const _keyListeningAnalytics = 'melo_listening_analytics_v1';
+  static const _keyOledBlack = 'melo_oled_black_v1';
+  static const _keyEqPreset = 'melo_eq_preset_v1';
+  static const _keyEqBass = 'melo_eq_bass_v1';
+  static const _keyResumePositions = 'melo_resume_positions_v1';
 
   /// Loads the saved local account, or `null` if no valid account exists.
   Future<LocalAccount?> loadAccount() async {
@@ -568,5 +572,63 @@ class LocalAccountStorage {
     } catch (_) {
       return false;
     }
+  }
+
+  Future<bool> loadOledBlack() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyOledBlack) ?? false;
+  }
+
+  Future<void> saveOledBlack(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyOledBlack, enabled);
+  }
+
+  Future<(String preset, int bass)> loadEqualizer() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (
+      prefs.getString(_keyEqPreset) ?? 'Flat',
+      prefs.getInt(_keyEqBass) ?? 0,
+    );
+  }
+
+  Future<void> saveEqualizer(String preset, int bass) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyEqPreset, preset);
+    await prefs.setInt(_keyEqBass, bass);
+  }
+
+  Future<int> loadResumePositionMs(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyResumePositions);
+    if (raw == null || raw.isEmpty) return 0;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      return (map[path] as num?)?.toInt() ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> saveResumePositionMs(String path, int ms) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyResumePositions);
+    Map<String, dynamic> map;
+    try {
+      map = raw != null && raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+    } catch (_) {
+      map = <String, dynamic>{};
+    }
+    if (ms <= 5000) {
+      map.remove(path);
+    } else {
+      map[path] = ms;
+      while (map.length > 50) {
+        map.remove(map.keys.first);
+      }
+    }
+    await prefs.setString(_keyResumePositions, jsonEncode(map));
   }
 }
