@@ -14,6 +14,7 @@ class ListeningStatsPage extends StatefulWidget {
     required this.artistImages,
     required this.onPlayItem,
     required this.onOpenArtistGroup,
+    required this.onOpenAlbumGroup,
     this.miniPlayer,
   });
 
@@ -22,6 +23,7 @@ class ListeningStatsPage extends StatefulWidget {
   final Map<String, String> artistImages;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final void Function(String title, List<MediaItem> items) onOpenArtistGroup;
+  final void Function(String title, List<MediaItem> items) onOpenAlbumGroup;
   final Widget? miniPlayer;
 
   @override
@@ -114,6 +116,182 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
     } else if (widget.allMedia.isNotEmpty) {
       widget.onOpenArtistGroup(artistName, widget.allMedia);
     }
+  }
+
+  void _openAlbum(String albumName) {
+    final matches = widget.allMedia
+        .where((m) => m.album.toLowerCase() == albumName.toLowerCase())
+        .toList();
+    if (matches.isNotEmpty) {
+      widget.onOpenAlbumGroup(albumName, matches);
+    } else if (widget.allMedia.isNotEmpty) {
+      widget.onOpenAlbumGroup(albumName, widget.allMedia);
+    }
+  }
+
+  void _openMinutesBreakdown(
+    int minutes,
+    Map<String, dynamic>? tracksMap,
+    Map<String, MediaItem> mediaByPath,
+  ) {
+    final entries = (tracksMap ?? const <String, dynamic>{}).entries.toList()
+      ..sort(
+        (a, b) => ((b.value as num?)?.toInt() ?? 0)
+            .compareTo((a.value as num?)?.toInt() ?? 0),
+      );
+    final weekItems = entries
+        .map((e) => (mediaByPath[e.key], (e.value as num?)?.toInt() ?? 0))
+        .where((pair) => pair.$1 != null)
+        .toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1A1A1A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$minutes Minute${minutes == 1 ? '' : 's'} Listened',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Songs and artists played this week',
+                style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              if (weekItems.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    'Play a song or video to see your listening breakdown.',
+                    style: TextStyle(color: Color(0xFF9E9E9E)),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: weekItems.length,
+                    itemBuilder: (_, i) {
+                      final item = weekItems[i].$1!;
+                      final plays = weekItems[i].$2;
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: MediaArtwork(
+                          item: item,
+                          size: 44,
+                          borderRadius: 6,
+                        ),
+                        title: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${item.artist} • $plays play${plays == 1 ? '' : 's'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Color(0xFF9E9E9E)),
+                        ),
+                        trailing: const Icon(
+                          Icons.play_arrow_rounded,
+                          color: Color(0xFF1DB954),
+                        ),
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          widget.onPlayItem(item, [item]);
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAllHistory(
+    List<Map<String, dynamic>> history,
+    Map<String, MediaItem> mediaByPath,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: const Color(0xFF121212),
+          appBar: AppBar(
+            backgroundColor: const Color(0xFF121212),
+            foregroundColor: Colors.white,
+            title: const Text(
+              'When you listened',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          body: ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            itemCount: history.length,
+            itemBuilder: (_, i) {
+              final entry = history[i];
+              final path = entry['path'] as String? ?? '';
+              final item = mediaByPath[path];
+              final title =
+                  item?.title ?? (entry['title'] as String? ?? 'Unknown');
+              final artist =
+                  item?.artist ?? (entry['artist'] as String? ?? 'Local Media');
+              final ts = (entry['ts'] as num?)?.toInt() ?? 0;
+
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: item != null
+                    ? MediaArtwork(item: item, size: 46, borderRadius: 6)
+                    : const CircleAvatar(
+                        backgroundColor: Color(0xFF282828),
+                        child: Icon(Icons.history_rounded, color: Colors.white),
+                      ),
+                title: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  '$artist • ${_formatTimestamp(ts)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF9E9E9E),
+                    fontSize: 12.5,
+                  ),
+                ),
+                onTap: item == null
+                    ? null
+                    : () => widget.onPlayItem(item, [item]),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -243,18 +421,30 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                       child: Column(
                         children: [
                           _StatCard(
-                            onTap: topArtistEntry == null
-                                ? null
-                                : () => _openArtist(topArtistEntry.$1),
+                            onTap: () => _openMinutesBreakdown(
+                              minutesThisWeek,
+                              tracksMap,
+                              mediaByPath,
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Minutes listened',
-                                  style: TextStyle(
-                                    color: Color(0xFFBDBDBD),
-                                    fontSize: 12.5,
-                                  ),
+                                const Row(
+                                  children: [
+                                    Text(
+                                      'Minutes listened',
+                                      style: TextStyle(
+                                        color: Color(0xFFBDBDBD),
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                    Spacer(),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: Color(0xFF9E9E9E),
+                                      size: 18,
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
@@ -397,15 +587,28 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                           ),
                           const SizedBox(height: 10),
                           _StatCard(
+                            onTap: topAlbumEntry == null
+                                ? null
+                                : () => _openAlbum(topAlbumEntry.$1),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Top album',
-                                  style: TextStyle(
-                                    color: Color(0xFFBDBDBD),
-                                    fontSize: 12.5,
-                                  ),
+                                const Row(
+                                  children: [
+                                    Text(
+                                      'Top album',
+                                      style: TextStyle(
+                                        color: Color(0xFFBDBDBD),
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                    Spacer(),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: Color(0xFF9E9E9E),
+                                      size: 18,
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
@@ -617,16 +820,33 @@ class _ListeningStatsPageState extends State<ListeningStatsPage> {
                 ],
                 if (history.isNotEmpty) ...[
                   const SizedBox(height: 18),
-                  const Text(
-                    'When you listened',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  Row(
+                    children: [
+                      const Text(
+                        'When you listened',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (history.length > 4)
+                        TextButton(
+                          onPressed: () =>
+                              _openAllHistory(history, mediaByPath),
+                          child: const Text(
+                            'See All',
+                            style: TextStyle(
+                              color: Color(0xFF1DB954),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  ...history.take(15).map((entry) {
+                  const SizedBox(height: 6),
+                  ...history.take(4).map((entry) {
                     final path = entry['path'] as String? ?? '';
                     final item = mediaByPath[path];
                     final title =

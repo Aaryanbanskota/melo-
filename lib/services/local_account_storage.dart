@@ -455,13 +455,15 @@ class LocalAccountStorage {
           ((allAlbums[item.album] as num?)?.toInt() ?? 0) + 1;
       data['albums'] = allAlbums;
 
-      // Append to compact capped recent listening log (max 20 entries, max 30 days)
+      // Deduplicate by path so each song appears once with its latest timestamp (max 20, max 30 days)
       final cutoffMs =
           now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
       final history = List<Map<String, dynamic>>.from(
         (data['history'] as List? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
-            .where((e) => ((e['ts'] as num?)?.toInt() ?? 0) >= cutoffMs),
+            .where((e) =>
+                ((e['ts'] as num?)?.toInt() ?? 0) >= cutoffMs &&
+                e['path'] != item.path),
       );
       history.insert(0, {
         'path': item.path,

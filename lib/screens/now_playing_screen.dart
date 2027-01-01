@@ -92,11 +92,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     } else if (_lastSyncedIndex != targetIdx &&
         _coverPageController!.hasClients) {
       _lastSyncedIndex = targetIdx;
-      _coverPageController!.animateToPage(
-        targetIdx,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
+      _coverPageController!.jumpToPage(targetIdx);
     }
   }
 
@@ -1167,7 +1163,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 index < queue.length &&
                 queue[index].path != widget.controller.currentItem?.path) {
               _lastSyncedIndex = index;
-              widget.controller.playItem(queue[index], queue: queue);
+              widget.controller.playItem(
+                queue[index],
+                queue: queue,
+                previewOnly: widget.controller.isPreviewOnly,
+              );
             }
           },
           itemBuilder: (context, index) {

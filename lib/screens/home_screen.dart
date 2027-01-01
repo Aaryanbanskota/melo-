@@ -8,6 +8,7 @@ import '../widgets/mini_player_bar.dart';
 import '../widgets/new_media_prompt_dialog.dart';
 import '../widgets/premium_animations.dart';
 import 'account_menu_sheet.dart';
+import 'artist_detail_page.dart';
 import 'detected_media_page.dart';
 import 'listening_stats_page.dart';
 import 'now_playing_screen.dart';
@@ -840,7 +841,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openGroupPage(String title, List<MediaItem> groupItems) {
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     Navigator.of(context).push(
       meloSmoothRoute<void>(
         PlaylistDetailPage(
@@ -933,7 +933,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openDetectedMediaPage() {
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     Navigator.of(context).push(
       meloSmoothRoute<void>(
         DetectedMediaPage(
@@ -962,8 +961,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _openArtistDetailPage(String artistName, List<MediaItem> items) {
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        ArtistDetailPage(
+          artistName: artistName,
+          items: items,
+          storage: widget.storage,
+          initialImagePath: _artistImages[artistName.trim().toLowerCase()],
+          onArtistImageUpdated: (savedPath) {
+            setState(() {
+              final next = Map<String, String>.from(_artistImages);
+              if (savedPath == null || savedPath.isEmpty) {
+                next.remove(artistName.trim().toLowerCase());
+              } else {
+                next[artistName.trim().toLowerCase()] = savedPath;
+              }
+              _artistImages = next;
+            });
+          },
+          onPlayItem: (item, queue) =>
+              _playMedia(item, queue, openDetail: true),
+          onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+          miniPlayer: _buildMiniPlayer(),
+        ),
+      ),
+    );
+  }
+
   void _openAnalyticsPage() {
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final imported = _allDetectedMedia
         .where((e) => _importedPaths.contains(e.path))
         .toList();
@@ -975,7 +1001,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           artistImages: _artistImages,
           onPlayItem: (item, queue) =>
               _playMedia(item, queue, openDetail: true),
-          onOpenArtistGroup: _openGroupPage,
+          onOpenArtistGroup: _openArtistDetailPage,
+          onOpenAlbumGroup: _openGroupPage,
           miniPlayer: _buildMiniPlayer(),
         ),
       ),
@@ -983,7 +1010,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openViewAccountPage() {
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final imported = _allDetectedMedia
         .where((e) => _importedPaths.contains(e.path))
         .toList();
@@ -1004,13 +1030,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           },
           onPlayItem: _playMedia,
           onOpenAnalytics: _openAnalyticsPage,
+          onOpenArtistPage: _openArtistDetailPage,
         ),
       ),
     );
   }
 
   void _openMenu() {
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     Navigator.of(context).push(
       meloSmoothRoute<void>(
         AccountMenuSheet(
@@ -1099,7 +1125,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onPlayItem: _playMedia,
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
                   onOpenPlaylist: _openPlaylistPage,
-                  onOpenArtistGroup: _openGroupPage,
+                  onOpenArtistGroup: _openArtistDetailPage,
                 ),
                 LibraryTab(
                   account: _account,

@@ -29,6 +29,7 @@ class ViewAccountPage extends StatefulWidget {
     required this.onArtistImagesUpdated,
     required this.onPlayItem,
     required this.onOpenAnalytics,
+    this.onOpenArtistPage,
   });
 
   final LocalAccount account;
@@ -41,6 +42,7 @@ class ViewAccountPage extends StatefulWidget {
   final ValueChanged<Map<String, String>> onArtistImagesUpdated;
   final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
   final VoidCallback onOpenAnalytics;
+  final void Function(String artistName, List<MediaItem> items)? onOpenArtistPage;
 
   @override
   State<ViewAccountPage> createState() => _ViewAccountPageState();
@@ -49,6 +51,7 @@ class ViewAccountPage extends StatefulWidget {
 class _ViewAccountPageState extends State<ViewAccountPage> {
   late LocalAccount _account;
   late Map<String, String> _artistImages;
+  double _dx = 0;
 
   @override
   void initState() {
@@ -349,6 +352,15 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
               ),
             ),
             const Divider(color: Color(0xFF2E2E2E)),
+            if (widget.onOpenArtistPage != null)
+              ListTile(
+                leading: const Icon(Icons.person_rounded, color: Colors.white),
+                title: const Text(
+                  'Open artist page',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () => Navigator.of(ctx).pop('open'),
+              ),
             ListTile(
               leading: const Icon(Icons.photo_library_rounded, color: Colors.white),
               title: const Text(
@@ -372,6 +384,16 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
     );
 
     if (action == null) return;
+    if (action == 'open') {
+      final items = widget.allMedia
+          .where((m) => m.artist.toLowerCase() == artist.toLowerCase())
+          .toList();
+      widget.onOpenArtistPage?.call(
+        artist,
+        items.isNotEmpty ? items : widget.allMedia,
+      );
+      return;
+    }
     if (action == 'remove') {
       await widget.storage.saveArtistImage(artist, null);
       if (!mounted) return;
@@ -440,9 +462,27 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
 
     return ValueListenableBuilder<Color>(
       valueListenable: meloAccentNotifier,
-      builder: (context, accent, _) => Scaffold(
-        backgroundColor: const Color(0xFF121212),
-        body: CustomScrollView(
+      builder: (context, accent, _) => GestureDetector(
+        onHorizontalDragUpdate: (d) {
+          if (d.delta.dx > 0 || _dx > 0) {
+            setState(() => _dx = (_dx + d.delta.dx).clamp(0.0, 380.0));
+          }
+        },
+        onHorizontalDragEnd: (d) {
+          if (_dx > 95 || (d.primaryVelocity ?? 0) > 450) {
+            Navigator.of(context).pop();
+          } else {
+            setState(() => _dx = 0);
+          }
+        },
+        child: AnimatedContainer(
+          duration:
+              _dx == 0 ? const Duration(milliseconds: 200) : Duration.zero,
+          curve: Curves.easeOutCubic,
+          transform: Matrix4.translationValues(_dx, 0, 0),
+          child: Scaffold(
+            backgroundColor: const Color(0xFF121212),
+            body: CustomScrollView(
         slivers: [
           SliverAppBar(
             backgroundColor: const Color(0xFF3E3E3E),
@@ -822,6 +862,8 @@ class _ViewAccountPageState extends State<ViewAccountPage> {
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 36)),
         ],
+      ),
+      ),
       ),
       ),
     );

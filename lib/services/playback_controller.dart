@@ -293,7 +293,10 @@ class PlaybackController extends ChangeNotifier {
     }
     playbackErrorNotifier.value = null;
 
-    await _stopActiveBackend(stopAndroidService: !(Platform.isAndroid && item.isAudio));
+    await _stopActiveBackend(
+      stopAndroidService: !(Platform.isAndroid && item.isAudio),
+      waitForDispose: false,
+    );
     if (_disposed || gen != _playGeneration) return;
 
     if (Platform.isLinux) {
@@ -405,9 +408,9 @@ class PlaybackController extends ChangeNotifier {
           if (_disposed || gen != _playGeneration || _audioProcess != proc) {
             return;
           }
-          // If a video still has an active frame stream (e.g. silent video),
+          // If a video still has an active or starting frame stream (e.g. silent video),
           // keep playback controls alive instead of stopping.
-          if (_videoFrameProcess != null) return;
+          if (_videoFrameProcess != null || item.isVideo) return;
           _positionTimer?.cancel();
           final elapsed = _playStartedAt != null
               ? DateTime.now().difference(_playStartedAt!)
@@ -541,8 +544,8 @@ class PlaybackController extends ChangeNotifier {
       _duration = vc.value.duration;
       await vc.setLooping(_repeatMode == MeloRepeatMode.one);
       await vc.setPlaybackSpeed(_playbackSpeed);
-      await vc.play();
       _isPlaying = true;
+      notifyListeners(); // Mount VideoPlayer immediately before play()
       final startedAt = DateTime.now();
       vc.addListener(() {
         if (_disposed || _mobileController != vc) return;
@@ -559,7 +562,7 @@ class PlaybackController extends ChangeNotifier {
           notifyListeners();
         }
       });
-      notifyListeners();
+      await vc.play();
     } catch (e) {
       _hasActiveBackend = false;
       _isPlaying = false;
@@ -768,7 +771,10 @@ class PlaybackController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _stopActiveBackend({bool stopAndroidService = true}) async {
+  Future<void> _stopActiveBackend({
+    bool stopAndroidService = true,
+    bool waitForDispose = true,
+  }) async {
     _positionTimer?.cancel();
     await _frameSub?.cancel();
     _frameSub = null;
@@ -785,17 +791,25 @@ class PlaybackController extends ChangeNotifier {
     _videoFrameProcess = null;
 
     if (stopAndroidService && Platform.isAndroid) {
-      try {
-        await _bgAudioChannel.invokeMethod('stop');
-      } catch (_) {}
+      if (waitForDispose) {
+        try {
+          await _bgAudioChannel.invokeMethod('stop');
+        } catch (_) {}
+      } else {
+        unawaited(_bgAudioChannel.invokeMethod('stop').catchError((_) {}));
+      }
     }
 
     final mc = _mobileController;
     _mobileController = null;
     if (mc != null) {
-      try {
-        await mc.dispose();
-      } catch (_) {}
+      if (waitForDispose) {
+        try {
+          await mc.dispose();
+        } catch (_) {}
+      } else {
+        unawaited(mc.pause().then((_) => mc.dispose()).catchError((_) {}));
+      }
     }
   }
 
