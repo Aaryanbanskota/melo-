@@ -1,0 +1,351 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/media_item.dart';
+
+/// Represents a locally stored user account.
+class LocalAccount {
+  const LocalAccount({
+    required this.name,
+    required this.age,
+    required this.acceptedTerms,
+    required this.createdAtIso,
+    this.profileImagePath,
+  });
+
+  final String name;
+  final int age;
+  final bool acceptedTerms;
+  final String createdAtIso;
+  final String? profileImagePath;
+
+  LocalAccount copyWith({
+    String? name,
+    int? age,
+    String? profileImagePath,
+  }) {
+    return LocalAccount(
+      name: name ?? this.name,
+      age: age ?? this.age,
+      acceptedTerms: acceptedTerms,
+      createdAtIso: createdAtIso,
+      profileImagePath: profileImagePath ?? this.profileImagePath,
+    );
+  }
+}
+
+/// Persists account details, cached media index, liked tracks, and playlists locally.
+class LocalAccountStorage {
+  static const _keyName = 'melo_account_name';
+  static const _keyAge = 'melo_account_age';
+  static const _keyAcceptedTerms = 'melo_account_accepted_terms';
+  static const _keyCreatedAt = 'melo_account_created_at';
+  static const _keyProfileImage = 'melo_account_profile_image';
+  static const _keyCachedMedia = 'melo_cached_media_v1';
+  static const _keyKnownPaths = 'melo_known_media_paths_v1';
+  static const _keyLikedPaths = 'melo_liked_paths_v1';
+  static const _keyPlaylists = 'melo_playlists_v1';
+  static const _keyImportedPaths = 'melo_imported_paths_v1';
+  static const _keyShowAllInLibrary = 'melo_show_all_in_library_v1';
+  static const _keyFirstImportShown = 'melo_first_import_shown_v1';
+  static const _keyQueuePaths = 'melo_queue_paths_v1';
+  static const _keyQueueCurrentPath = 'melo_queue_current_path_v1';
+  static const _keyCustomTags = 'melo_custom_tags_v1';
+  static const _keyRecentPlayed = 'melo_recent_played_v1';
+  static const _keyPlayCounts = 'melo_play_counts_v1';
+  static const _keyCustomLyrics = 'melo_custom_lyrics_v1';
+  static const _keyAccentColor = 'melo_accent_color_v1';
+
+  /// Loads the saved local account, or `null` if no valid account exists.
+  Future<LocalAccount?> loadAccount() async {
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.getString(_keyName);
+    final age = prefs.getInt(_keyAge);
+    final accepted = prefs.getBool(_keyAcceptedTerms) ?? false;
+    final createdAt = prefs.getString(_keyCreatedAt) ?? '';
+    final profileImage = prefs.getString(_keyProfileImage);
+
+    if (name == null || name.trim().isEmpty || age == null || !accepted) {
+      return null;
+    }
+
+    return LocalAccount(
+      name: name,
+      age: age,
+      acceptedTerms: accepted,
+      createdAtIso: createdAt,
+      profileImagePath:
+          (profileImage != null && profileImage.isNotEmpty) ? profileImage : null,
+    );
+  }
+
+  /// Saves the local account details to persistent storage.
+  Future<LocalAccount> saveAccount({
+    required String name,
+    required int age,
+    required bool acceptedTerms,
+    String? profileImagePath,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmedName = name.trim();
+    final createdAt = DateTime.now().toIso8601String();
+
+    await prefs.setString(_keyName, trimmedName);
+    await prefs.setInt(_keyAge, age);
+    await prefs.setBool(_keyAcceptedTerms, acceptedTerms);
+    await prefs.setString(_keyCreatedAt, createdAt);
+    if (profileImagePath != null && profileImagePath.isNotEmpty) {
+      await prefs.setString(_keyProfileImage, profileImagePath);
+    } else {
+      await prefs.remove(_keyProfileImage);
+    }
+
+    return LocalAccount(
+      name: trimmedName,
+      age: age,
+      acceptedTerms: acceptedTerms,
+      createdAtIso: createdAt,
+      profileImagePath: profileImagePath,
+    );
+  }
+
+  /// Clears the stored local account.
+  Future<void> clearAccount() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyName);
+    await prefs.remove(_keyAge);
+    await prefs.remove(_keyAcceptedTerms);
+    await prefs.remove(_keyCreatedAt);
+    await prefs.remove(_keyProfileImage);
+  }
+
+  /// Loads cached media items for instant startup before background rescan.
+  Future<List<MediaItem>> loadCachedMedia() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyCachedMedia);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      return MediaItem.decodeList(raw);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Saves the scanned media index and known paths.
+  Future<void> saveCachedMedia(List<MediaItem> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyCachedMedia, MediaItem.encodeList(items));
+    await prefs.setStringList(
+      _keyKnownPaths,
+      items.map((e) => e.path).toList(),
+    );
+  }
+
+  /// Returns whether a baseline media scan has already been recorded.
+  Future<bool> hasBaselineScan() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.containsKey(_keyKnownPaths);
+  }
+
+  /// Loads previously known media paths for new-file diffing.
+  Future<Set<String>> loadKnownPaths() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_keyKnownPaths) ?? []).toSet();
+  }
+
+  /// Loads liked track/video paths.
+  Future<Set<String>> loadLikedPaths() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_keyLikedPaths) ?? []).toSet();
+  }
+
+  /// Saves liked track/video paths.
+  Future<void> saveLikedPaths(Set<String> paths) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_keyLikedPaths, paths.toList());
+  }
+
+  /// Loads user-created playlists.
+  Future<List<MediaPlaylist>> loadPlaylists() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyPlaylists);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map((e) => MediaPlaylist.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Saves user-created playlists.
+  Future<void> savePlaylists(List<MediaPlaylist> playlists) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _keyPlaylists,
+      jsonEncode(playlists.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  /// Loads paths of songs/videos imported into the Home screen.
+  Future<Set<String>> loadImportedPaths() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_keyImportedPaths) ?? []).toSet();
+  }
+
+  /// Saves paths of imported songs/videos.
+  Future<void> saveImportedPaths(Set<String> paths) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_keyImportedPaths, paths.toList());
+  }
+
+  /// Whether Library should also list all individual songs/videos.
+  Future<bool> loadShowAllInLibrary() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyShowAllInLibrary) ?? false;
+  }
+
+  Future<void> saveShowAllInLibrary(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyShowAllInLibrary, value);
+  }
+
+  Future<bool> loadFirstImportPromptShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyFirstImportShown) ?? false;
+  }
+
+  Future<void> saveFirstImportPromptShown(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyFirstImportShown, value);
+  }
+
+  /// Saves the persistent "Up Next" play queue and active track path.
+  Future<void> saveQueue(List<String> paths, String? currentPath) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_keyQueuePaths, paths);
+    if (currentPath != null) {
+      await prefs.setString(_keyQueueCurrentPath, currentPath);
+    } else {
+      await prefs.remove(_keyQueueCurrentPath);
+    }
+  }
+
+  /// Loads the persisted "Up Next" play queue paths and last active path.
+  Future<(List<String>, String?)> loadQueue() async {
+    final prefs = await SharedPreferences.getInstance();
+    final paths = prefs.getStringList(_keyQueuePaths) ?? const [];
+    final current = prefs.getString(_keyQueueCurrentPath);
+    return (paths, current);
+  }
+
+  /// Loads user-edited manual metadata tags keyed by file path.
+  Future<Map<String, Map<String, String>>> loadCustomTags() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyCustomTags);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return decoded.map(
+        (k, v) => MapEntry(k, Map<String, String>.from(v as Map)),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Saves user-edited manual metadata tags for a track.
+  Future<void> saveCustomTag({
+    required String path,
+    required String title,
+    required String artist,
+    required String album,
+  }) async {
+    final tags = await loadCustomTags();
+    tags[path] = {'title': title, 'artist': artist, 'album': album};
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyCustomTags, jsonEncode(tags));
+  }
+
+  /// Records a play event for Recently Played and On Repeat stats.
+  Future<void> recordPlay(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final recent = List<String>.from(prefs.getStringList(_keyRecentPlayed) ?? []);
+    recent.remove(path);
+    recent.insert(0, path);
+    if (recent.length > 25) recent.removeRange(25, recent.length);
+    await prefs.setStringList(_keyRecentPlayed, recent);
+
+    final rawCounts = prefs.getString(_keyPlayCounts);
+    final counts = rawCounts != null && rawCounts.isNotEmpty
+        ? Map<String, int>.from(
+            (jsonDecode(rawCounts) as Map).map(
+              (k, v) => MapEntry(k as String, (v as num).toInt()),
+            ),
+          )
+        : <String, int>{};
+    counts[path] = (counts[path] ?? 0) + 1;
+    await prefs.setString(_keyPlayCounts, jsonEncode(counts));
+  }
+
+  /// Loads Recently Played paths and play counts.
+  Future<(List<String> recent, Map<String, int> counts)> loadPlayStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final recent = prefs.getStringList(_keyRecentPlayed) ?? const [];
+    final rawCounts = prefs.getString(_keyPlayCounts);
+    if (rawCounts == null || rawCounts.isEmpty) {
+      return (recent, const <String, int>{});
+    }
+    try {
+      final counts = Map<String, int>.from(
+        (jsonDecode(rawCounts) as Map).map(
+          (k, v) => MapEntry(k as String, (v as num).toInt()),
+        ),
+      );
+      return (recent, counts);
+    } catch (_) {
+      return (recent, const <String, int>{});
+    }
+  }
+
+  /// Loads user-saved lyrics for a track path.
+  Future<String?> loadCustomLyrics(String path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyCustomLyrics);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      return map[path] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saves user-saved lyrics for a track path.
+  Future<void> saveCustomLyrics(String path, String lyrics) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyCustomLyrics);
+    final map = raw != null && raw.isNotEmpty
+        ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+        : <String, dynamic>{};
+    if (lyrics.trim().isEmpty) {
+      map.remove(path);
+    } else {
+      map[path] = lyrics;
+    }
+    await prefs.setString(_keyCustomLyrics, jsonEncode(map));
+  }
+
+  /// Loads user-selected accent color ARGB value (defaults to Spotify Green).
+  Future<int> loadAccentColor() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_keyAccentColor) ?? 0xFF1DB954;
+  }
+
+  /// Saves user-selected accent color ARGB value.
+  Future<void> saveAccentColor(int argb) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyAccentColor, argb);
+  }
+}

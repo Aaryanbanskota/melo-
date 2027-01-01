@@ -1,0 +1,1027 @@
+import 'package:flutter/material.dart';
+import '../models/media_item.dart';
+import '../services/local_account_storage.dart';
+import '../services/media_scanner_service.dart';
+import '../services/playback_controller.dart';
+import '../widgets/mini_player_bar.dart';
+import '../widgets/new_media_prompt_dialog.dart';
+import '../widgets/premium_animations.dart';
+import 'account_menu_sheet.dart';
+import 'detected_media_page.dart';
+import 'now_playing_screen.dart';
+import 'playlist_detail_page.dart';
+import 'tabs/home_tab.dart';
+import 'tabs/library_tab.dart';
+import 'tabs/search_tab.dart';
+import 'view_account_page.dart';
+
+/// Main Spotify-inspired application shell with Home, Search, Your Library,
+/// Account Menu, direct full-view video player, and automatic new-media detection.
+class HomeScreen extends StatefulWidget {
+  HomeScreen({
+    super.key,
+    required this.account,
+    required this.storage,
+    required this.onAccountReset,
+    MediaScannerService? scanner,
+    this.playbackController,
+    this.customScanRoots,
+  })  : scanner = scanner ?? MediaScannerService();
+
+  final LocalAccount account;
+  final LocalAccountStorage storage;
+  final VoidCallback onAccountReset;
+  final MediaScannerService scanner;
+  final PlaybackController? playbackController;
+  final List<String>? customScanRoots;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  late LocalAccount _account;
+  late final PlaybackController _playbackController;
+  final PageController _tabPageController = PageController();
+  int _tabIndex = 0;
+  List<MediaItem> _allDetectedMedia = const [];
+  Set<String> _importedPaths = {};
+  List<MediaPlaylist> _playlists = const [];
+  Set<String> _likedPaths = {};
+  final ValueNotifier<Set<String>> _likedPathsNotifier = ValueNotifier({});
+  List<String> _recentPlayedPaths = const [];
+  Map<String, int> _playCounts = {};
+  bool _showAllInLibrary = false;
+  int _accentColorValue = 0xFF1DB954;
+  bool _isScanning = false;
+  bool _promptShowing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _account = widget.account;
+    _playbackController = widget.playbackController ??
+        PlaybackController(
+          storage: widget.storage,
+          onTrackPlayed: _refreshPlayStats,
+        );
+    _playbackController.playbackErrorNotifier.addListener(_onPlaybackError);
+    WidgetsBinding.instance.addObserver(this);
+    _bootstrapLibrary();
+  }
+
+  void _onPlaybackError() {
+    final msg = _playbackController.playbackErrorNotifier.value;
+    if (msg != null && msg.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: const Color(0xFF282828),
+            content: Text(msg, style: const TextStyle(color: Colors.white)),
+          ),
+        );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _playbackController.playbackErrorNotifier.removeListener(_onPlaybackError);
+    _tabPageController.dispose();
+    _likedPathsNotifier.dispose();
+    _playbackController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _scanForMedia();
+    } else if (state == AppLifecycleState.paused &&
+        _playbackController.isPlaying) {
+      _playbackController.showPlaybackNotification();
+    }
+    // Audio keeps playing smoothly in background on minimize/screen lock.
+  }
+
+  Future<void> _bootstrapLibrary() async {
+    final cached = await widget.storage.loadCachedMedia();
+    final customTags = await widget.storage.loadCustomTags();
+    final appliedCached = _applyCustomTags(cached, customTags);
+    final imported = await widget.storage.loadImportedPaths();
+    final playlists = await widget.storage.loadPlaylists();
+    final liked = await widget.storage.loadLikedPaths();
+    final showAll = await widget.storage.loadShowAllInLibrary();
+    final firstShown = await widget.storage.loadFirstImportPromptShown();
+    final accent = await widget.storage.loadAccentColor();
+    final (queuePaths, currentPath) = await widget.storage.loadQueue();
+    final (recentPaths, counts) = await widget.storage.loadPlayStats();
+
+    if (!mounted) return;
+    setState(() {
+      _allDetectedMedia = appliedCached;
+      _importedPaths = imported;
+      _playlists = playlists;
+      _likedPaths = liked;
+      _likedPathsNotifier.value = liked;
+      _recentPlayedPaths = recentPaths;
+      _playCounts = counts;
+      _showAllInLibrary = showAll;
+      _accentColorValue = accent;
+    });
+
+    if (queuePaths.isNotEmpty) {
+      final restored = appliedCached
+          .where((e) => queuePaths.contains(e.path))
+          .toList();
+      if (restored.isNotEmpty) {
+        _playbackController.restoreQueue(
+          restored,
+          currentPath: currentPath,
+        );
+      }
+    }
+
+    await _scanForMedia();
+
+    if (!firstShown && mounted) {
+      await widget.storage.saveFirstImportPromptShown(true);
+      if (mounted) _showFirstTimeImportDialog();
+    }
+  }
+
+  List<MediaItem> _applyCustomTags(
+    List<MediaItem> items,
+    Map<String, Map<String, String>> customTags,
+  ) {
+    if (customTags.isEmpty) return items;
+    return items.map((item) {
+      final t = customTags[item.path];
+      if (t == null) return item;
+      return item.copyWith(
+        title: t['title'],
+        artist: t['artist'],
+        album: t['album'],
+      );
+    }).toList();
+  }
+
+  Future<void> _showFirstTimeImportDialog() async {
+    final wantImport = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('first_import_dialog'),
+        backgroundColor: const Color(0xFF222222),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          "Let's get started",
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+        ),
+        content: const Text(
+          "Let's start with selecting the song you want to import.",
+          style: TextStyle(color: Color(0xFFBDBDBD), fontSize: 14, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Later',
+              style: TextStyle(color: Color(0xFF9E9E9E)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1DB954),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text(
+              'Select Songs',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (wantImport == true && mounted) {
+      _openDetectedMediaPage();
+    }
+  }
+
+  Future<void> _scanForMedia() async {
+    if (_isScanning) return;
+    setState(() => _isScanning = true);
+
+    try {
+      final hasBaseline = await widget.storage.hasBaselineScan();
+      final knownPaths = await widget.storage.loadKnownPaths();
+
+      final result = await widget.scanner.scanDevice(
+        knownPaths: knownPaths,
+        detectNewFiles: hasBaseline,
+        customRoots: widget.customScanRoots,
+      );
+
+      final customTags = await widget.storage.loadCustomTags();
+      final taggedItems = _applyCustomTags(result.allItems, customTags);
+      await widget.storage.saveCachedMedia(taggedItems);
+
+      if (!mounted) return;
+      setState(() {
+        _allDetectedMedia = taggedItems;
+        _isScanning = false;
+      });
+
+      if (result.newlyAddedItems.isNotEmpty && !_promptShowing) {
+        _showNewMediaPrompt(result.newlyAddedItems);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isScanning = false);
+    }
+  }
+
+  Future<void> _showNewMediaPrompt(List<MediaItem> newItems) async {
+    _promptShowing = true;
+    final action = await showDialog<NewMediaAction>(
+      context: context,
+      builder: (_) => NewMediaPromptDialog(newItems: newItems),
+    );
+    _promptShowing = false;
+
+    if (!mounted || action == null || action == NewMediaAction.dismiss) return;
+
+    await _importItems(newItems);
+    if (action == NewMediaAction.addToPlaylist && mounted) {
+      await _addMultipleToPlaylist(newItems);
+    } else if (action == NewMediaAction.addToApp && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Added ${newItems.length} item${newItems.length == 1 ? '' : 's'} to Melo.',
+          ),
+          backgroundColor: const Color(0xFF282828),
+        ),
+      );
+    }
+  }
+
+  Future<void> _importItems(List<MediaItem> items) async {
+    final updated = Set<String>.from(_importedPaths)
+      ..addAll(items.map((e) => e.path));
+    setState(() => _importedPaths = updated);
+    await widget.storage.saveImportedPaths(updated);
+  }
+
+  Future<void> _removeFromImported(MediaItem item) async {
+    if (_playbackController.currentItem?.path == item.path) {
+      await _playbackController.stop();
+    }
+    final updated = Set<String>.from(_importedPaths)..remove(item.path);
+    setState(() => _importedPaths = updated);
+    await widget.storage.saveImportedPaths(updated);
+  }
+
+  Future<void> _toggleLike(MediaItem item) async {
+    final updated = Set<String>.from(_likedPaths);
+    if (updated.contains(item.path)) {
+      updated.remove(item.path);
+    } else {
+      updated.add(item.path);
+    }
+    setState(() {
+      _likedPaths = updated;
+      _likedPathsNotifier.value = updated;
+    });
+    await widget.storage.saveLikedPaths(updated);
+  }
+
+  Future<void> _createPlaylistDialog({
+    List<MediaItem> initialItems = const [],
+  }) async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: const Color(0xFF1DB954).withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.queue_music_rounded,
+                color: Color(0xFF1DB954),
+                size: 30,
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Give your playlist a name',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'You can add songs and videos right after.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF9E9E9E), fontSize: 13),
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              maxLength: 50,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: 'My Playlist',
+                hintStyle: const TextStyle(color: Color(0xFF6E6E6E)),
+                filled: true,
+                fillColor: const Color(0xFF2D2D2D),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF1DB954),
+                    width: 1.5,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.spaceEvenly,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(
+                color: Color(0xFF9E9E9E),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1DB954),
+              foregroundColor: Colors.black,
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            child: const Text(
+              'Create',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (name == null || name.isEmpty) return;
+    final created = MediaPlaylist(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      name: name,
+      itemPaths: initialItems.map((e) => e.path).toList(),
+    );
+    final updated = [created, ..._playlists];
+    setState(() => _playlists = updated);
+    await widget.storage.savePlaylists(updated);
+  }
+
+  Future<void> _renamePlaylist(MediaPlaylist playlist) async {
+    final ctrl = TextEditingController(text: playlist.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Rename Playlist',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 50,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(counterText: ''),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Color(0xFF9E9E9E)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Color(_accentColorValue),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (newName == null || newName.isEmpty) return;
+    final updated = _playlists
+        .map((pl) => pl.id == playlist.id ? pl.copyWith(name: newName) : pl)
+        .toList();
+    setState(() => _playlists = updated);
+    await widget.storage.savePlaylists(updated);
+  }
+
+  Future<void> _deletePlaylist(MediaPlaylist playlist) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        title: const Text(
+          'Delete Playlist?',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Delete "${playlist.name}"? Your songs will remain in Melo.',
+          style: const TextStyle(color: Color(0xFFBDBDBD)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE57373),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final updated = _playlists.where((pl) => pl.id != playlist.id).toList();
+    setState(() => _playlists = updated);
+    await widget.storage.savePlaylists(updated);
+  }
+
+  Future<void> _addMultipleToPlaylist(List<MediaItem> items) async {
+    if (_playlists.isEmpty) {
+      await _createPlaylistDialog(initialItems: items);
+      return;
+    }
+
+    final chosen = await showModalBottomSheet<MediaPlaylist>(
+      context: context,
+      backgroundColor: const Color(0xFF222222),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Add to Playlist',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_rounded, color: Colors.white),
+              title: const Text(
+                'Create new playlist',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _createPlaylistDialog(initialItems: items);
+              },
+            ),
+            ..._playlists.map(
+              (pl) => ListTile(
+                leading: const Icon(
+                  Icons.queue_music_rounded,
+                  color: Color(0xFFBDBDBD),
+                ),
+                title: Text(
+                  pl.name,
+                  style: const TextStyle(color: Colors.white),
+                ),
+                subtitle: Text(
+                  '${pl.itemPaths.length} items',
+                  style: const TextStyle(color: Color(0xFF9E9E9E)),
+                ),
+                onTap: () => Navigator.of(ctx).pop(pl),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (chosen == null) return;
+    final merged =
+        <String>{...chosen.itemPaths, ...items.map((e) => e.path)}.toList();
+    final updated = _playlists
+        .map((pl) => pl.id == chosen.id ? pl.copyWith(itemPaths: merged) : pl)
+        .toList();
+    setState(() => _playlists = updated);
+    await widget.storage.savePlaylists(updated);
+  }
+
+  void _playMedia(MediaItem item, List<MediaItem> queue) {
+    _playbackController.playItem(item, queue: queue);
+    // Videos open directly into the full-view player.
+    if (item.isVideo) {
+      _openNowPlaying();
+    }
+  }
+
+  Future<void> _refreshPlayStats() async {
+    final (recentPaths, counts) = await widget.storage.loadPlayStats();
+    if (mounted) {
+      setState(() {
+        _recentPlayedPaths = recentPaths;
+        _playCounts = counts;
+      });
+    }
+  }
+
+  void _shufflePlayAll() {
+    final imported = _allDetectedMedia
+        .where((e) => _importedPaths.contains(e.path))
+        .toList();
+    if (imported.isEmpty) return;
+    if (!_playbackController.shuffle) {
+      _playbackController.toggleShuffle();
+    }
+    final shuffled = List<MediaItem>.from(imported)..shuffle();
+    _playMedia(shuffled.first, shuffled);
+  }
+
+  Future<void> _editTrackTags(MediaItem item) async {
+    final titleCtrl = TextEditingController(text: item.title);
+    final artistCtrl = TextEditingController(text: item.artist);
+    final albumCtrl = TextEditingController(text: item.album);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        title: const Text(
+          'Edit Song Info',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Title',
+                labelStyle: TextStyle(color: Color(0xFF9E9E9E)),
+              ),
+            ),
+            TextField(
+              controller: artistCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Artist',
+                labelStyle: TextStyle(color: Color(0xFF9E9E9E)),
+              ),
+            ),
+            TextField(
+              controller: albumCtrl,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Album',
+                labelStyle: TextStyle(color: Color(0xFF9E9E9E)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Color(0xFF9E9E9E)),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1DB954),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true && mounted) {
+      final newTitle =
+          titleCtrl.text.trim().isEmpty ? item.title : titleCtrl.text.trim();
+      final newArtist =
+          artistCtrl.text.trim().isEmpty ? item.artist : artistCtrl.text.trim();
+      final newAlbum =
+          albumCtrl.text.trim().isEmpty ? item.album : albumCtrl.text.trim();
+      await widget.storage.saveCustomTag(
+        path: item.path,
+        title: newTitle,
+        artist: newArtist,
+        album: newAlbum,
+      );
+      setState(() {
+        _allDetectedMedia = _allDetectedMedia
+            .map(
+              (e) => e.path == item.path
+                  ? e.copyWith(
+                      title: newTitle,
+                      artist: newArtist,
+                      album: newAlbum,
+                    )
+                  : e,
+            )
+            .toList();
+      });
+    }
+    titleCtrl.dispose();
+    artistCtrl.dispose();
+    albumCtrl.dispose();
+  }
+
+  void _openNowPlaying() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, _, _) => NowPlayingScreen(
+          controller: _playbackController,
+          storage: widget.storage,
+          likedPathsNotifier: _likedPathsNotifier,
+          onToggleLike: _toggleLike,
+          onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+          onRemoveFromImported: _removeFromImported,
+          onEditTags: _editTrackTags,
+        ),
+        transitionsBuilder: (_, animation, _, child) {
+          final offset = Tween<Offset>(
+            begin: const Offset(0, 1),
+            end: Offset.zero,
+          ).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+          );
+          return SlideTransition(position: offset, child: child);
+        },
+      ),
+    );
+  }
+
+  Widget _buildMiniPlayer() {
+    return MiniPlayerBar(
+      controller: _playbackController,
+      likedPaths: _likedPaths,
+      onToggleLike: _toggleLike,
+      onTapOpen: _openNowPlaying,
+    );
+  }
+
+  void _openLikedSongsPage() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final likedItems = _allDetectedMedia
+        .where((e) => _likedPaths.contains(e.path))
+        .toList();
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        PlaylistDetailPage(
+          title: 'Liked Songs',
+          items: likedItems,
+          allAvailableMedia: _allDetectedMedia,
+          controller: _playbackController,
+          isLikedPlaylist: true,
+          onPlayItem: _playMedia,
+          onAddItems: (items) async {
+            final updated = Set<String>.from(_likedPaths)
+              ..addAll(items.map((e) => e.path));
+            setState(() => _likedPaths = updated);
+            await widget.storage.saveLikedPaths(updated);
+          },
+          onRemoveFromPlaylist: (item) async {
+            final updated = Set<String>.from(_likedPaths)..remove(item.path);
+            setState(() => _likedPaths = updated);
+            await widget.storage.saveLikedPaths(updated);
+          },
+          onAddToAnotherPlaylist: (item) => _addMultipleToPlaylist([item]),
+          onExcludeItem: _removeFromImported,
+          miniPlayer: _buildMiniPlayer(),
+        ),
+      ),
+    );
+  }
+
+  void _openGroupPage(String title, List<MediaItem> groupItems) {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        PlaylistDetailPage(
+          title: title,
+          items: groupItems,
+          allAvailableMedia: _allDetectedMedia,
+          controller: _playbackController,
+          isLikedPlaylist: false,
+          onPlayItem: _playMedia,
+          onAddItems: (items) => _importItems(items),
+          onRemoveFromPlaylist: _removeFromImported,
+          onAddToAnotherPlaylist: (item) => _addMultipleToPlaylist([item]),
+          onExcludeItem: _removeFromImported,
+          miniPlayer: _buildMiniPlayer(),
+        ),
+      ),
+    );
+  }
+
+  void _openPlaylistPage(MediaPlaylist playlist) {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final plItems = _allDetectedMedia
+        .where((e) => playlist.itemPaths.contains(e.path))
+        .toList();
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        PlaylistDetailPage(
+          title: playlist.name,
+          items: plItems,
+          allAvailableMedia: _allDetectedMedia,
+          controller: _playbackController,
+          isLikedPlaylist: false,
+          onPlayItem: _playMedia,
+          onAddItems: (items) async {
+            final merged = <String>{
+              ...playlist.itemPaths,
+              ...items.map((e) => e.path),
+            }.toList();
+            final updated = _playlists
+                .map(
+                  (pl) => pl.id == playlist.id
+                      ? pl.copyWith(itemPaths: merged)
+                      : pl,
+                )
+                .toList();
+            setState(() => _playlists = updated);
+            await widget.storage.savePlaylists(updated);
+          },
+          onRemoveFromPlaylist: (item) async {
+            final remaining =
+                playlist.itemPaths.where((p) => p != item.path).toList();
+            final updated = _playlists
+                .map(
+                  (pl) => pl.id == playlist.id
+                      ? pl.copyWith(itemPaths: remaining)
+                      : pl,
+                )
+                .toList();
+            setState(() => _playlists = updated);
+            await widget.storage.savePlaylists(updated);
+          },
+          onAddToAnotherPlaylist: (item) => _addMultipleToPlaylist([item]),
+          onExcludeItem: _removeFromImported,
+          miniPlayer: _buildMiniPlayer(),
+        ),
+      ),
+    );
+  }
+
+  void _openDetectedMediaPage() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        DetectedMediaPage(
+          allMedia: _allDetectedMedia,
+          importedPaths: _importedPaths,
+          onImportItems: _importItems,
+          onAddToPlaylist: _addMultipleToPlaylist,
+          onPlayItem: _playMedia,
+          miniPlayer: _buildMiniPlayer(),
+        ),
+      ),
+    );
+  }
+
+  void _openViewAccountPage() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        ViewAccountPage(
+          account: _account,
+          storage: widget.storage,
+          onAccountUpdated: (updated) {
+            if (mounted) setState(() => _account = updated);
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openMenu() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    Navigator.of(context).push(
+      meloSmoothRoute<void>(
+        AccountMenuSheet(
+          account: _account,
+          allMedia: _allDetectedMedia,
+          showAllInLibrary: _showAllInLibrary,
+          accentColorValue: _accentColorValue,
+          onAccentColorChanged: (argb) async {
+            setState(() => _accentColorValue = argb);
+            await widget.storage.saveAccentColor(argb);
+          },
+          onOpenViewAccount: _openViewAccountPage,
+          onOpenDetectedMedia: _openDetectedMediaPage,
+          onRescanMedia: _scanForMedia,
+          onPlayItem: _playMedia,
+          onToggleShowAllInLibrary: (val) async {
+            setState(() => _showAllInLibrary = val);
+            await widget.storage.saveShowAllInLibrary(val);
+          },
+          onLogout: () async {
+            await _playbackController.stop();
+            await widget.storage.clearAccount();
+            if (mounted) widget.onAccountReset();
+          },
+        ),
+        beginOffset: const Offset(0, 0.08),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final importedItems = _allDetectedMedia
+        .where((e) => _importedPaths.contains(e.path))
+        .toList();
+    final mediaByPath = {for (final m in _allDetectedMedia) m.path: m};
+    final recentlyPlayedItems = _recentPlayedPaths
+        .map((p) => mediaByPath[p])
+        .whereType<MediaItem>()
+        .take(10)
+        .toList();
+    final onRepeatItems = _allDetectedMedia
+        .where((m) => (_playCounts[m.path] ?? 0) > 0)
+        .toList()
+      ..sort(
+        (a, b) =>
+            (_playCounts[b.path] ?? 0).compareTo(_playCounts[a.path] ?? 0),
+      );
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF121212),
+      body: SafeArea(
+        bottom: false,
+        child: Stack(
+          children: [
+            PageView(
+              controller: _tabPageController,
+              onPageChanged: (idx) => setState(() => _tabIndex = idx),
+              children: [
+                HomeTab(
+                  account: _account,
+                  importedItems: importedItems,
+                  recentlyPlayedItems: recentlyPlayedItems,
+                  onRepeatItems: onRepeatItems.take(10).toList(),
+                  playlists: _playlists,
+                  likedPaths: _likedPaths,
+                  controller: _playbackController,
+                  onPlayItem: _playMedia,
+                  onShufflePlayAll: _shufflePlayAll,
+                  onToggleLike: _toggleLike,
+                  onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+                  onRemoveFromHome: _removeFromImported,
+                  onOpenMenu: _openMenu,
+                  onOpenImporter: _openDetectedMediaPage,
+                  onOpenPlaylist: _openPlaylistPage,
+                  onOpenNowPlaying: _openNowPlaying,
+                ),
+                SearchTab(
+                  mediaItems: importedItems,
+                  likedPaths: _likedPaths,
+                  onPlayItem: _playMedia,
+                  onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+                ),
+                LibraryTab(
+                  account: _account,
+                  allMedia: _allDetectedMedia,
+                  importedMedia: importedItems,
+                  playlists: _playlists,
+                  likedPaths: _likedPaths,
+                  showAllSongs: _showAllInLibrary,
+                  onPlayItem: _playMedia,
+                  onOpenLikedSongs: _openLikedSongsPage,
+                  onOpenPlaylist: _openPlaylistPage,
+                  onRenamePlaylist: _renamePlaylist,
+                  onDeletePlaylist: _deletePlaylist,
+                  onOpenGroup: _openGroupPage,
+                  onCreatePlaylist: () => _createPlaylistDialog(),
+                  onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
+                  onOpenMenu: _openMenu,
+                ),
+              ],
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: MiniPlayerBar(
+                controller: _playbackController,
+                likedPaths: _likedPaths,
+                onToggleLike: _toggleLike,
+                onTapOpen: _openNowPlaying,
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: _tabIndex,
+        onTap: (idx) {
+          if (idx == 3) {
+            _openMenu();
+          } else {
+            setState(() => _tabIndex = idx);
+            _tabPageController.animateToPage(
+              idx,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        },
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: const Color(0xFF121212),
+        selectedItemColor: Colors.white,
+        unselectedItemColor: const Color(0xFF8E8E8E),
+        selectedFontSize: 11,
+        unselectedFontSize: 11,
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.home_outlined),
+            activeIcon: Icon(Icons.home_filled),
+            label: 'Home',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.search_rounded),
+            label: 'Search',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.library_music_outlined),
+            activeIcon: Icon(Icons.library_music_rounded),
+            label: 'Your Library',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline_rounded),
+            label: 'Account',
+          ),
+        ],
+      ),
+    );
+  }
+}

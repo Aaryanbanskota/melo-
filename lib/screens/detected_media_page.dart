@@ -1,0 +1,308 @@
+import 'package:flutter/material.dart';
+import '../models/media_item.dart';
+import '../widgets/media_artwork.dart';
+
+/// Displays all auto-detected songs and videos on the device.
+/// Supports todo-style multi-selection and double-tap import dialogs.
+class DetectedMediaPage extends StatefulWidget {
+  const DetectedMediaPage({
+    super.key,
+    required this.allMedia,
+    required this.importedPaths,
+    required this.onImportItems,
+    required this.onAddToPlaylist,
+    required this.onPlayItem,
+    this.miniPlayer,
+  });
+
+  final List<MediaItem> allMedia;
+  final Set<String> importedPaths;
+  final Future<void> Function(List<MediaItem> items) onImportItems;
+  final Future<void> Function(List<MediaItem> items) onAddToPlaylist;
+  final void Function(MediaItem item, List<MediaItem> queue) onPlayItem;
+  final Widget? miniPlayer;
+
+  @override
+  State<DetectedMediaPage> createState() => _DetectedMediaPageState();
+}
+
+class _DetectedMediaPageState extends State<DetectedMediaPage> {
+  final Set<String> _selectedPaths = {};
+  String _filter = 'All';
+
+  List<MediaItem> get _filtered {
+    return widget.allMedia.where((item) {
+      if (_filter == 'Songs') return item.isAudio;
+      if (_filter == 'Videos') return item.isVideo;
+      return true;
+    }).toList();
+  }
+
+  Future<void> _handleDoubleTap(MediaItem item) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF222222),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MediaArtwork(item: item, size: 120, borderRadius: 12),
+            const SizedBox(height: 16),
+            Text(
+              item.isVideo
+                  ? 'Do you want to add this video?'
+                  : 'Do you want to add this song?',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Color(0xFFBDBDBD), fontSize: 14),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Color(0xFF9E9E9E)),
+            ),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop('without_playlist'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Color(0xFF4A4A4A)),
+            ),
+            child: const Text('Without Playlist'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop('playlist'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1DB954),
+              foregroundColor: Colors.black,
+            ),
+            child: const Text(
+              'Add to Playlist',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == 'without_playlist') {
+      await widget.onImportItems([item]);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Imported "${item.title}" to Home')),
+        );
+      }
+    } else if (choice == 'playlist') {
+      await widget.onImportItems([item]);
+      await widget.onAddToPlaylist([item]);
+    }
+  }
+
+  Future<void> _importSelected() async {
+    final chosen = widget.allMedia
+        .where((e) => _selectedPaths.contains(e.path))
+        .toList();
+    if (chosen.isEmpty) return;
+    await widget.onImportItems(chosen);
+    if (!mounted) return;
+    setState(() => _selectedPaths.clear());
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Imported ${chosen.length} item${chosen.length == 1 ? '' : 's'} to Home',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _filtered;
+    return Scaffold(
+      backgroundColor: const Color(0xFF121212),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF121212),
+        foregroundColor: Colors.white,
+        title: const Text(
+          'All Detected Media',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        actions: [
+          if (_selectedPaths.isNotEmpty)
+            TextButton(
+              onPressed: _importSelected,
+              child: Text(
+                'Import (${_selectedPaths.length})',
+                style: const TextStyle(
+                  color: Color(0xFF1DB954),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: ['All', 'Songs', 'Videos'].map((chip) {
+                final selected = _filter == chip;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(chip),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _filter = chip),
+                    selectedColor: Colors.white,
+                    backgroundColor: const Color(0xFF282828),
+                    labelStyle: TextStyle(
+                      color: selected ? const Color(0xFF121212) : Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    showCheckmark: false,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      side: BorderSide.none,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Tip: Tick boxes to bulk import, or double-tap any item.',
+                style: TextStyle(color: Color(0xFF8E8E8E), fontSize: 12),
+              ),
+            ),
+          ),
+          Expanded(
+            child: items.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No detected media in this category.',
+                      style: TextStyle(color: Color(0xFF9E9E9E)),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final isChecked = _selectedPaths.contains(item.path);
+                      final isImported =
+                          widget.importedPaths.contains(item.path);
+
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(
+                          children: [
+                            Checkbox(
+                              key: Key('detected_checkbox_$index'),
+                              value: isChecked,
+                              activeColor: const Color(0xFF1DB954),
+                              checkColor: Colors.black,
+                              onChanged: (val) {
+                                setState(() {
+                                  if (val == true) {
+                                    _selectedPaths.add(item.path);
+                                  } else {
+                                    _selectedPaths.remove(item.path);
+                                  }
+                                });
+                              },
+                            ),
+                            Expanded(
+                              child: GestureDetector(
+                                onDoubleTap: () => _handleDoubleTap(item),
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.only(right: 8),
+                                  leading: MediaArtwork(
+                                    item: item,
+                                    size: 46,
+                                    borderRadius: 6,
+                                  ),
+                                  title: Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    '${item.isVideo ? "Video" : "Song"} • ${item.artist}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFF9E9E9E),
+                                    ),
+                                  ),
+                                  trailing: isImported
+                                      ? const Icon(
+                                          Icons.check_circle_rounded,
+                                          color: Color(0xFF1DB954),
+                                          size: 20,
+                                        )
+                                      : const Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: Color(0xFFBDBDBD),
+                                        ),
+                                  onTap: () => widget.onPlayItem(item, items),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: _selectedPaths.isEmpty
+          ? widget.miniPlayer
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: ElevatedButton.icon(
+                  onPressed: _importSelected,
+                  icon: const Icon(Icons.download_done_rounded),
+                  label: Text(
+                    'Import ${_selectedPaths.length} Selected to Home',
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1DB954),
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size.fromHeight(50),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
