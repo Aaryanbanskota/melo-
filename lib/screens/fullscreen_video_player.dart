@@ -28,13 +28,18 @@ class FullscreenVideoPlayer extends StatefulWidget {
 }
 
 class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
+  static const MethodChannel _systemUiChannel =
+      MethodChannel('com.example.melo/system_ui');
+
   bool _controlsVisible = true;
   bool _locked = false;
   bool _isLandscape = false;
   BoxFit _videoFit = BoxFit.contain;
   Timer? _hideTimer;
   String? _seekIndicator;
+  IconData? _hudIcon;
   double? _scrubMs;
+  double _brightness = 1.0;
 
   @override
   void initState() {
@@ -105,13 +110,80 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
     if (_controlsVisible) _scheduleAutoHide();
   }
 
-  void _showSeekFeedback(String label) {
-    setState(() => _seekIndicator = label);
-    Future<void>.delayed(const Duration(milliseconds: 650), () {
+  void _showHud(String label, {IconData? icon}) {
+    setState(() {
+      _seekIndicator = label;
+      _hudIcon = icon;
+    });
+    Future<void>.delayed(const Duration(milliseconds: 700), () {
       if (mounted && _seekIndicator == label) {
-        setState(() => _seekIndicator = null);
+        setState(() {
+          _seekIndicator = null;
+          _hudIcon = null;
+        });
       }
     });
+  }
+
+  void _onBrightnessDrag(double deltaY) {
+    if (_locked) return;
+    final next = (_brightness - (deltaY / 260)).clamp(0.05, 1.0);
+    setState(() => _brightness = next);
+    if (Platform.isAndroid) {
+      _systemUiChannel.invokeMethod('setBrightness', {'level': next}).catchError((_) {});
+    }
+    _showHud(
+      'Brightness ${(next * 100).round()}%',
+      icon: Icons.brightness_6_rounded,
+    );
+  }
+
+  void _onVolumeDrag(double deltaY) {
+    if (_locked) return;
+    final next = (widget.controller.volume - (deltaY / 260)).clamp(0.0, 1.0);
+    widget.controller.setVolume(next);
+    if (Platform.isAndroid) {
+      _systemUiChannel.invokeMethod('setVolume', {'level': next}).catchError((_) {});
+    }
+    _showHud(
+      'Volume ${(next * 100).round()}%',
+      icon: next == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+    );
+  }
+
+  Future<void> _triggerAudioControl() async {
+    if (Platform.isAndroid) {
+      try {
+        await _systemUiChannel.invokeMethod('showVolumeBar');
+        return;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: ListenableBuilder(
+            listenable: widget.controller,
+            builder: (_, _) => Row(
+              children: [
+                const Icon(Icons.volume_down_rounded, color: Colors.white70),
+                Expanded(
+                  child: Slider(
+                    value: widget.controller.volume,
+                    activeColor: Colors.white,
+                    onChanged: widget.controller.setVolume,
+                  ),
+                ),
+                const Icon(Icons.volume_up_rounded, color: Colors.white70),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   String _fmt(Duration d) {
@@ -124,6 +196,11 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    if (Platform.isAndroid) {
+      _systemUiChannel
+          .invokeMethod('setBrightness', {'level': -1.0})
+          .catchError((_) {});
+    }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     super.dispose();
@@ -159,12 +236,20 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
             body: Stack(
               fit: StackFit.expand,
               children: [
-                // 1. Video / GIF / Desktop Frame Surface
+                // 1. Video / GIF / Desktop Frame Surface + Brightness Dim Layer
                 Center(
                   child: _buildVideoSurface(item, showMobileVideo, vc, isGif),
                 ),
+                if (_brightness < 0.99)
+                  IgnorePointer(
+                    child: Container(
+                      color: Colors.black.withValues(
+                        alpha: ((1.0 - _brightness) * 0.7).clamp(0.0, 0.7),
+                      ),
+                    ),
+                  ),
 
-                // 2. Tap & Double-tap Gesture Layer
+                // 2. Tap, Double-tap & Vertical Swipe (Left=Brightness, Right=Volume)
                 Row(
                   children: [
                     Expanded(
@@ -172,6 +257,9 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
                         onTap: _toggleControls,
+                        onVerticalDragUpdate: _locked
+                            ? null
+                            : (d) => _onBrightnessDrag(d.delta.dy),
                         onDoubleTap: _locked
                             ? null
                             : () {
@@ -179,7 +267,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                                 widget.controller.seekRelative(
                                   const Duration(seconds: -10),
                                 );
-                                _showSeekFeedback('-10s');
+                                _showHud('-10s', icon: Icons.fast_rewind_rounded);
                               },
                       ),
                     ),
@@ -193,7 +281,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                             : () {
                                 HapticFeedback.lightImpact();
                                 widget.onToggleLike(item);
-                                _showSeekFeedback('Liked');
+                                _showHud('Liked', icon: Icons.favorite_rounded);
                               },
                       ),
                     ),
@@ -202,6 +290,9 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
                         onTap: _toggleControls,
+                        onVerticalDragUpdate: _locked
+                            ? null
+                            : (d) => _onVolumeDrag(d.delta.dy),
                         onDoubleTap: _locked
                             ? null
                             : () {
@@ -209,14 +300,14 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                                 widget.controller.seekRelative(
                                   const Duration(seconds: 10),
                                 );
-                                _showSeekFeedback('+10s');
+                                _showHud('+10s', icon: Icons.fast_forward_rounded);
                               },
                       ),
                     ),
                   ],
                 ),
 
-                // 3. Double-tap Seek Indicator
+                // 3. Double-tap / Brightness / Volume HUD Indicator
                 if (_seekIndicator != null)
                   Center(
                     child: Container(
@@ -228,13 +319,22 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                         color: Colors.black.withValues(alpha: 0.72),
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      child: Text(
-                        _seekIndicator!,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_hudIcon != null) ...[
+                            Icon(_hudIcon, color: Colors.white, size: 20),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                            _seekIndicator!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -570,39 +670,22 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                                 const SizedBox(height: 4),
                                 Row(
                                   children: [
-                                    const Icon(
-                                      Icons.volume_down_rounded,
-                                      color: Colors.white70,
-                                      size: 20,
-                                    ),
-                                    Expanded(
-                                      child: SliderTheme(
-                                        data: SliderTheme.of(context).copyWith(
-                                          trackHeight: 3,
-                                          thumbShape:
-                                              const RoundSliderThumbShape(
-                                            enabledThumbRadius: 6,
-                                          ),
-                                          activeTrackColor: Colors.white,
-                                          inactiveTrackColor: Colors.white
-                                              .withValues(alpha: 0.28),
-                                          thumbColor: Colors.white,
-                                        ),
-                                        child: Slider(
-                                          value: widget.controller.volume,
-                                          onChanged: (v) {
-                                            widget.controller.setVolume(v);
-                                            _scheduleAutoHide();
-                                          },
+                                    TextButton.icon(
+                                      onPressed: _triggerAudioControl,
+                                      icon: const Icon(
+                                        Icons.volume_up_rounded,
+                                        color: Colors.white,
+                                        size: 20,
+                                      ),
+                                      label: const Text(
+                                        'Audio',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ),
-                                    const Icon(
-                                      Icons.volume_up_rounded,
-                                      color: Colors.white70,
-                                      size: 20,
-                                    ),
-                                    const SizedBox(width: 8),
+                                    const Spacer(),
                                     ValueListenableBuilder<Set<String>>(
                                       valueListenable:
                                           widget.likedPathsNotifier,

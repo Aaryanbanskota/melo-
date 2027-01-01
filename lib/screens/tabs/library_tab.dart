@@ -24,7 +24,7 @@ class LibraryTab extends StatefulWidget {
     required this.onOpenGroup,
     required this.onCreatePlaylist,
     required this.onAddToPlaylist,
-    required this.onOpenMenu,
+    required this.onOpenAccount,
   });
 
   final LocalAccount account;
@@ -41,7 +41,7 @@ class LibraryTab extends StatefulWidget {
   final void Function(String title, List<MediaItem> items) onOpenGroup;
   final VoidCallback onCreatePlaylist;
   final void Function(MediaItem item) onAddToPlaylist;
-  final VoidCallback onOpenMenu;
+  final VoidCallback onOpenAccount;
 
   @override
   State<LibraryTab> createState() => _LibraryTabState();
@@ -83,7 +83,7 @@ class _LibraryTabState extends State<LibraryTab> {
             child: Row(
               children: [
                 GestureDetector(
-                  onTap: widget.onOpenMenu,
+                  onTap: widget.onOpenAccount,
                   child: ProfileAvatar(
                     imagePath: widget.account.profileImagePath,
                     size: 36,

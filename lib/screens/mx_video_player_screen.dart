@@ -33,6 +33,9 @@ class MxVideoPlayerScreen extends StatefulWidget {
 }
 
 class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
+  static const MethodChannel _systemUiChannel =
+      MethodChannel('com.example.melo/system_ui');
+
   DeviceAudioStatus? _deviceStatus;
   Color _glowColor = const Color(0xFF1DB954);
   String? _glowPath;
@@ -91,6 +94,50 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
     final mins = (totalSecs ~/ 60).toString();
     final secs = (totalSecs % 60).toString().padLeft(2, '0');
     return '$mins:$secs';
+  }
+
+  Future<void> _triggerAudioControl() async {
+    if (Platform.isAndroid) {
+      try {
+        await _systemUiChannel.invokeMethod('showVolumeBar');
+        return;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: ListenableBuilder(
+            listenable: widget.controller,
+            builder: (_, _) => Row(
+              children: [
+                const Icon(
+                  Icons.volume_down_rounded,
+                  color: Color(0xFFBDBDBD),
+                ),
+                Expanded(
+                  child: Slider(
+                    value: widget.controller.volume,
+                    activeColor: Colors.white,
+                    onChanged: widget.controller.setVolume,
+                  ),
+                ),
+                const Icon(
+                  Icons.volume_up_rounded,
+                  color: Color(0xFFBDBDBD),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _openMoreMenu(MediaItem item) {
@@ -475,52 +522,27 @@ class _MxVideoPlayerScreenState extends State<MxVideoPlayerScreen> {
                             ],
                           ),
 
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 12),
 
-                          // Volume Slider (matching sample UI)
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.volume_down_rounded,
-                                color: Color(0xFFBDBDBD),
-                                size: 20,
-                              ),
-                              Expanded(
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    trackHeight: 3,
-                                    thumbShape: const RoundSliderThumbShape(
-                                      enabledThumbRadius: 6,
-                                    ),
-                                    overlayShape:
-                                        const RoundSliderOverlayShape(
-                                      overlayRadius: 12,
-                                    ),
-                                    activeTrackColor: Colors.white,
-                                    inactiveTrackColor:
-                                        Colors.white.withValues(alpha: 0.24),
-                                    thumbColor: Colors.white,
-                                  ),
-                                  child: Slider(
-                                    value: widget.controller.volume,
-                                    onChanged: widget.controller.setVolume,
-                                  ),
-                                ),
-                              ),
-                              const Icon(
-                                Icons.volume_up_rounded,
-                                color: Color(0xFFBDBDBD),
-                                size: 20,
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 4),
-
-                          // Bottom Video Utility Row (Speed, Loop, Fullscreen)
+                          // Bottom Video Utility Row (Audio, Speed, Loop, Fullscreen)
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                             children: [
+                              TextButton.icon(
+                                onPressed: _triggerAudioControl,
+                                icon: const Icon(
+                                  Icons.volume_up_rounded,
+                                  size: 19,
+                                  color: Colors.white,
+                                ),
+                                label: const Text(
+                                  'Audio',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                               PopupMenuButton<double>(
                                 color: const Color(0xFF282828),
                                 onSelected: widget.controller.setPlaybackSpeed,

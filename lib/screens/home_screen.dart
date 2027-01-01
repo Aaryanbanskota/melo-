@@ -1127,6 +1127,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onToggleLike: _toggleLike,
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
                   onRemoveFromHome: _removeFromImported,
+                  onOpenAccount: _openViewAccountPage,
                   onOpenMenu: _openMenu,
                   onOpenImporter: _openDetectedMediaPage,
                   onOpenPlaylist: _openPlaylistPage,
@@ -1158,7 +1159,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onOpenGroup: _openGroupPage,
                   onCreatePlaylist: () => _createPlaylistDialog(),
                   onAddToPlaylist: (item) => _addMultipleToPlaylist([item]),
-                  onOpenMenu: _openMenu,
+                  onOpenAccount: _openViewAccountPage,
                 ),
               ],
             ),
@@ -1180,7 +1181,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         currentIndex: _tabIndex,
         onTap: (idx) {
           if (idx == 3) {
-            _openMenu();
+            _openViewAccountPage();
           } else {
             setState(() => _tabIndex = idx);
             _tabPageController.animateToPage(

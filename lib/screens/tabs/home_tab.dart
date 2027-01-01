@@ -25,6 +25,7 @@ class HomeTab extends StatefulWidget {
     required this.onToggleLike,
     required this.onAddToPlaylist,
     required this.onRemoveFromHome,
+    required this.onOpenAccount,
     required this.onOpenMenu,
     required this.onOpenImporter,
     required this.onOpenPlaylist,
@@ -43,6 +44,7 @@ class HomeTab extends StatefulWidget {
   final void Function(MediaItem item) onToggleLike;
   final void Function(MediaItem item) onAddToPlaylist;
   final Future<void> Function(MediaItem item) onRemoveFromHome;
+  final VoidCallback onOpenAccount;
   final VoidCallback onOpenMenu;
   final VoidCallback onOpenImporter;
   final void Function(MediaPlaylist playlist) onOpenPlaylist;
@@ -157,7 +159,7 @@ class _HomeTabState extends State<HomeTab> {
             child: Row(
               children: [
                 GestureDetector(
-                  onTap: widget.onOpenMenu,
+                  onTap: widget.onOpenAccount,
                   child: ProfileAvatar(
                     imagePath: widget.account.profileImagePath,
                     size: 36,

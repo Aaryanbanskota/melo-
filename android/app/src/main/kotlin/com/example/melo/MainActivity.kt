@@ -1,8 +1,10 @@
 package com.example.melo
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -94,6 +96,40 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.example.melo/system_ui")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "showVolumeBar" -> {
+                        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        am.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_SAME,
+                            AudioManager.FLAG_SHOW_UI
+                        )
+                        result.success(null)
+                    }
+                    "setVolume" -> {
+                        val level = (call.argument<Double>("level") ?: 1.0).coerceIn(0.0, 1.0)
+                        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        am.setStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            (level * max).toInt().coerceIn(0, max),
+                            0
+                        )
+                        result.success(null)
+                    }
+                    "setBrightness" -> {
+                        val b = (call.argument<Double>("level") ?: -1.0).toFloat()
+                        val lp = window.attributes
+                        lp.screenBrightness = b
+                        window.attributes = lp
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     private fun requiredPermissions(): Array<String> {
