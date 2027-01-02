@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../models/media_item.dart';
+import 'latency_monitor.dart';
 import 'local_account_storage.dart';
 
 enum MeloRepeatMode { off, all, one }
@@ -482,16 +483,19 @@ class PlaybackController extends ChangeNotifier {
     }
     playbackErrorNotifier.value = null;
 
+    LatencyMonitor.setActiveTrackContext('${item.title} — ${item.artist}');
+    LatencyMonitor.recordBreadcrumb('Play: ${item.title}');
+
     final useAndroidBgAudio = Platform.isAndroid && (item.isAudio || audioOnly);
-    await _stopActiveBackend(
+    final stopFuture = _stopActiveBackend(
       stopAndroidService: !useAndroidBgAudio,
       waitForDispose: false,
     );
-    if (_disposed || gen != _playGeneration) return;
-
-    final resumeMs = (!previewOnly && !audioOnly && storage != null)
-        ? await storage!.loadResumePositionMs(item.path)
-        : 0;
+    final resumeFuture = (!previewOnly && !audioOnly && storage != null)
+        ? storage!.loadResumePositionMs(item.path)
+        : Future<int>.value(0);
+    await stopFuture;
+    final resumeMs = await resumeFuture;
     if (_disposed || gen != _playGeneration) return;
     final resumeAt = resumeMs > 5000
         ? Duration(milliseconds: resumeMs)
@@ -515,7 +519,7 @@ class PlaybackController extends ChangeNotifier {
       });
       if (resumeAt > Duration.zero) {
         await _bgAudioChannel.invokeMethod('seek', {
-          'positionMs': resumeAt.inMilliseconds,
+          'ms': resumeAt.inMilliseconds,
         });
         positionNotifier.value = resumeAt;
       }

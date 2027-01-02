@@ -82,13 +82,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onTrackPlayed: _refreshPlayStats,
         );
     _playbackController.playbackErrorNotifier.addListener(_onPlaybackError);
-    _latencyMonitor = LatencyMonitor(onHighLatency: _showLatencyReportDialog);
+    _latencyMonitor = LatencyMonitor(
+      onHighLatency: (_) {},
+      onProblemDetected: _showProblemReportDialog,
+    );
     _latencyMonitor.start();
     WidgetsBinding.instance.addObserver(this);
     _bootstrapLibrary();
   }
 
-  void _showLatencyReportDialog(int peakMs) {
+  void _showProblemReportDialog(AppProblemReport report) {
     if (!mounted || _latencyPromptShown) return;
     _latencyPromptShown = true;
     showDialog<void>(
@@ -109,25 +112,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.speed_rounded, color: Colors.orangeAccent),
-                SizedBox(width: 8),
+                const Icon(Icons.bug_report_rounded, color: Colors.orangeAccent),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Latency Detected',
-                    style: TextStyle(
+                    '${report.kind.label} Detected',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
+                      fontSize: 17,
                     ),
                   ),
                 ),
               ],
             ),
-            content: Text(
-              'We noticed currently this app is having some latency problem in this version (v${LatencyMonitor.appVersion}).\n\n'
-              'If you are comfortable, would you like to report this in our GitHub repository? (Swipe or tap Skip to dismiss)',
-              style: const TextStyle(color: Color(0xFFBDBDBD), height: 1.4),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    report.summary,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Melo v${LatencyMonitor.appVersion} captured diagnostics, environment info, and recent breadcrumbs to help fix this.\n\n'
+                    'Would you like to report this on GitHub? (Swipe or tap Skip to dismiss)',
+                    style: const TextStyle(
+                      color: Color(0xFFBDBDBD),
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -145,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onPressed: () {
                   Navigator.of(ctx).pop();
                   VideoTrackService.openExternalUrl(
-                    LatencyMonitor.buildGitHubIssueUrl(peakMs),
+                    LatencyMonitor.buildDetailedGitHubIssueUrl(report),
                   );
                 },
                 icon: const Icon(Icons.bug_report_rounded, size: 18),
@@ -164,6 +189,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _onPlaybackError() {
     final msg = _playbackController.playbackErrorNotifier.value;
     if (msg != null && msg.isNotEmpty && mounted) {
+      _latencyMonitor.recordPlaybackError(
+        msg,
+        trackTitle: _playbackController.currentItem?.title,
+      );
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'local_account_storage.dart';
 
 class LyricLine {
@@ -68,5 +69,21 @@ class LyricsService {
       }
     }
     return result;
+  }
+
+  static const MethodChannel _systemChannel =
+      MethodChannel('com.example.melo/system_ui');
+
+  /// Opens the native document picker for `.lrc` / `.txt` lyrics files and
+  /// returns the file contents, or `null` if cancelled/unsupported.
+  Future<String?> pickLyricsFile() async {
+    if (Platform.isAndroid) {
+      try {
+        return await _systemChannel.invokeMethod<String>('pickLyricsFile');
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
   }
 }

@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 import 'screens/loading_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'services/latency_monitor.dart';
 import 'services/local_account_storage.dart';
 import 'services/media_scanner_service.dart';
 import 'services/playback_controller.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  LatencyMonitor.installGlobalHooks();
   runApp(MeloApp(storage: LocalAccountStorage()));
 }
 

@@ -187,7 +187,13 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
         currentPath = path
         lastPositionMs = 0
         try {
-            mediaPlayer?.release()
+            val oldMp = mediaPlayer
+            mediaPlayer = null
+            if (oldMp != null) {
+                Thread {
+                    try { oldMp.release() } catch (_: Exception) {}
+                }.start()
+            }
             mediaPlayer = MediaPlayer().apply {
                 setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
                 setAudioAttributes(
@@ -206,7 +212,7 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
                     if (lastPositionMs > 0) {
                         mp.seekTo(lastPositionMs)
                     }
-                    mp.setVolume(0.2f, 0.2f)
+                    mp.setVolume(0.5f, 0.5f)
                     mp.start()
                     fadeInVolume(mp)
                     handler.postDelayed({
@@ -248,16 +254,16 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
     }
 
     private fun fadeInVolume(mp: MediaPlayer) {
-        val steps = 5
+        val steps = 3
         for (i in 1..steps) {
             handler.postDelayed({
                 try {
                     if (mediaPlayer === mp && mp.isPlaying) {
-                        val v = 0.2f + (0.8f * i / steps)
+                        val v = 0.5f + (0.5f * i / steps)
                         mp.setVolume(v, v)
                     }
                 } catch (_: Exception) {}
-            }, (i * 50).toLong())
+            }, (i * 25).toLong())
         }
     }
 
@@ -283,7 +289,7 @@ class MeloPlaybackService : Service(), AudioManager.OnAudioFocusChangeListener {
             if (lastPositionMs > 0 && kotlin.math.abs(mp.currentPosition - lastPositionMs) > 500) {
                 mp.seekTo(lastPositionMs)
             }
-            mp.setVolume(0.2f, 0.2f)
+            mp.setVolume(0.5f, 0.5f)
             mp.start()
             fadeInVolume(mp)
             handler.removeCallbacks(tickRunnable)

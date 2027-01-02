@@ -62,12 +62,20 @@ class MediaArtwork extends StatelessWidget {
           ? Stack(
               fit: StackFit.expand,
               children: [
-                Image.file(
-                  File(artPath),
-                  fit: BoxFit.cover,
-                  cacheWidth: (size * 2).round(),
-                  errorBuilder: (_, _, _) => _fallbackIcon(),
-                ),
+                if (artPath.startsWith('assets/'))
+                  Image.asset(
+                    artPath,
+                    fit: BoxFit.cover,
+                    cacheWidth: (size * 2).round(),
+                    errorBuilder: (_, _, _) => _fallbackIcon(),
+                  )
+                else
+                  Image.file(
+                    File(artPath),
+                    fit: BoxFit.cover,
+                    cacheWidth: (size * 2).round(),
+                    errorBuilder: (_, _, _) => _fallbackIcon(),
+                  ),
                 if (item.isVideo)
                   Center(
                     child: Container(

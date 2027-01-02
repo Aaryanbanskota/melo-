@@ -1,10 +1,14 @@
 package com.example.melo
 
 import android.Manifest
+import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -13,6 +17,9 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -23,11 +30,15 @@ class MainActivity : FlutterActivity() {
     private val permChannelName = "com.example.melo/permissions"
     private val audioChannelName = "com.example.melo/background_audio"
     private val requestCodeMedia = 9001
+    private val requestCodeLyrics = 9002
     private var pendingPermResult: MethodChannel.Result? = null
+    private var pendingLyricsResult: MethodChannel.Result? = null
     private var audioChannel: MethodChannel? = null
     private var fallbackEq: Equalizer? = null
     private var fallbackBass: BassBoost? = null
     private var fallbackReverb: PresetReverb? = null
+    private var screenshotObserver: ContentObserver? = null
+    private var lastSharedScreenshotId: Long = -1L
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -175,6 +186,30 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    "getAudioOutput" -> {
+                        result.success(detectAudioOutput())
+                    }
+                    "pickLyricsFile" -> {
+                        if (pendingLyricsResult != null) {
+                            result.success(null)
+                        } else {
+                            pendingLyricsResult = result
+                            try {
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                    putExtra(
+                                        Intent.EXTRA_MIME_TYPES,
+                                        arrayOf("text/*", "application/octet-stream"),
+                                    )
+                                }
+                                startActivityForResult(intent, requestCodeLyrics)
+                            } catch (_: Exception) {
+                                pendingLyricsResult?.success(null)
+                                pendingLyricsResult = null
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -315,6 +350,169 @@ class MainActivity : FlutterActivity() {
         fallbackBass = null
         try { fallbackReverb?.release() } catch (_: Exception) {}
         fallbackReverb = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        registerScreenshotObserver()
+    }
+
+    override fun onPause() {
+        unregisterScreenshotObserver()
+        super.onPause()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestCodeLyrics) {
+            val res = pendingLyricsResult
+            pendingLyricsResult = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val uri = data.data!!
+                Thread {
+                    val content = try {
+                        contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    runOnUiThread { res?.success(content) }
+                }.start()
+            } else {
+                res?.success(null)
+            }
+        }
+    }
+
+    private fun detectAudioOutput(): Map<String, String> {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            for (d in devices) {
+                val type = d.type
+                val name = d.productName?.toString()?.trim().orEmpty()
+                if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    type == 26 || // TYPE_BLE_HEADSET (API 31+)
+                    type == 27    // TYPE_BLE_SPEAKER (API 31+)
+                ) {
+                    val label = if (name.isNotEmpty()) name else "Wireless Earbuds"
+                    return mapOf("kind" to "airpods", "label" to label)
+                }
+            }
+            for (d in devices) {
+                val type = d.type
+                val name = d.productName?.toString()?.trim().orEmpty()
+                if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        type == AudioDeviceInfo.TYPE_USB_HEADSET)
+                ) {
+                    val label = if (name.isNotEmpty()) name else "Wired Earphones"
+                    return mapOf("kind" to "earphones", "label" to label)
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            if (am.isBluetoothA2dpOn) {
+                return mapOf("kind" to "airpods", "label" to "Wireless Earbuds")
+            }
+            @Suppress("DEPRECATION")
+            if (am.isWiredHeadsetOn) {
+                return mapOf("kind" to "earphones", "label" to "Wired Earphones")
+            }
+        }
+        return mapOf("kind" to "speaker", "label" to "Speaker")
+    }
+
+    private fun registerScreenshotObserver() {
+        if (screenshotObserver != null) return
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                super.onChange(selfChange, uri)
+                checkLatestScreenshot()
+            }
+        }
+        screenshotObserver = observer
+        try {
+            contentResolver.registerContentObserver(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                true,
+                observer,
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun unregisterScreenshotObserver() {
+        val obs = screenshotObserver ?: return
+        screenshotObserver = null
+        try {
+            contentResolver.unregisterContentObserver(obs)
+        } catch (_: Exception) {}
+    }
+
+    private fun checkLatestScreenshot() {
+        Thread {
+            try {
+                val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        MediaStore.Images.Media.DATE_ADDED,
+                    )
+                } else {
+                    arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DISPLAY_NAME,
+                        MediaStore.Images.Media.DATA,
+                        MediaStore.Images.Media.DATE_ADDED,
+                    )
+                }
+                contentResolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    "${MediaStore.Images.Media.DATE_ADDED} DESC",
+                )?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
+                    if (id == lastSharedScreenshotId) return@use
+                    val name = cursor.getString(
+                        cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME),
+                    ) ?: ""
+                    val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        MediaStore.Images.Media.RELATIVE_PATH
+                    } else {
+                        MediaStore.Images.Media.DATA
+                    }
+                    val path = cursor.getString(cursor.getColumnIndexOrThrow(pathCol)) ?: ""
+                    val dateAdded = cursor.getLong(
+                        cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED),
+                    )
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    val isScreenshot = name.contains("screenshot", ignoreCase = true) ||
+                        path.contains("screenshot", ignoreCase = true)
+                    if (isScreenshot && (nowSec - dateAdded) in -2..8) {
+                        lastSharedScreenshotId = id
+                        val contentUri = ContentUris.withAppendedId(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            id,
+                        )
+                        runOnUiThread {
+                            try {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/*"
+                                    putExtra(Intent.EXTRA_STREAM, contentUri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                startActivity(Intent.createChooser(shareIntent, "Share screenshot"))
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }.start()
     }
 
     override fun onDestroy() {

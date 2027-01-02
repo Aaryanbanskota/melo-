@@ -280,6 +280,109 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
     if (!mounted) return;
 
+    Future<void> saveAndRefresh(
+      String raw,
+      void Function(void Function()) setModalState,
+    ) async {
+      await widget.storage.saveCustomLyrics(item.path, raw);
+      final refreshed = await LyricsService.instance
+          .loadLyricsForTrack(item.path, widget.storage);
+      setModalState(() => lines = refreshed);
+    }
+
+    Future<void> importFromFile(
+      BuildContext ctx,
+      void Function(void Function()) setModalState,
+    ) async {
+      final raw = await LyricsService.instance.pickLyricsFile();
+      if (raw == null || raw.trim().isEmpty) return;
+      await saveAndRefresh(raw, setModalState);
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          const SnackBar(content: Text('Lyrics imported and saved!')),
+        );
+      }
+    }
+
+    Future<void> pasteFromClipboard(
+      BuildContext ctx,
+      void Function(void Function()) setModalState,
+    ) async {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final raw = data?.text?.trim() ?? '';
+      if (raw.isEmpty) {
+        if (ctx.mounted) {
+          ScaffoldMessenger.of(ctx).showSnackBar(
+            const SnackBar(content: Text('Clipboard is empty')),
+          );
+        }
+        return;
+      }
+      await saveAndRefresh(raw, setModalState);
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          const SnackBar(content: Text('Lyrics pasted and saved!')),
+        );
+      }
+    }
+
+    Future<void> openManualEditor(
+      BuildContext ctx,
+      void Function(void Function()) setModalState,
+    ) async {
+      final existingRaw =
+          await widget.storage.loadCustomLyrics(item.path) ??
+              lines.map((e) => e.text).join('\n');
+      if (!ctx.mounted) return;
+      final ctrl = TextEditingController(text: existingRaw);
+      final saved = await showDialog<String>(
+        context: ctx,
+        builder: (dCtx) => AlertDialog(
+          backgroundColor: const Color(0xFF222222),
+          title: const Text(
+            'Edit / Paste Lyrics',
+            style: TextStyle(color: Colors.white),
+          ),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 8,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              hintText: 'Paste plain or [mm:ss] LRC lyrics...',
+              hintStyle: TextStyle(color: Color(0xFF7A7A7A)),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final data = await Clipboard.getData(Clipboard.kTextPlain);
+                if (data?.text != null) {
+                  ctrl.text = data!.text!;
+                }
+              },
+              child: const Text('Paste'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(dCtx).pop(ctrl.text),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF1DB954),
+                foregroundColor: Colors.black,
+              ),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+      ctrl.dispose();
+      if (saved != null) {
+        await saveAndRefresh(saved, setModalState);
+      }
+    }
+
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF181818),
@@ -314,54 +417,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         ),
                       ),
                       TextButton.icon(
-                        onPressed: () async {
-                          final existingRaw =
-                              await widget.storage.loadCustomLyrics(item.path) ??
-                                  lines.map((e) => e.text).join('\n');
-                          if (!ctx.mounted) return;
-                          final ctrl = TextEditingController(text: existingRaw);
-                          final saved = await showDialog<String>(
-                            context: ctx,
-                            builder: (dCtx) => AlertDialog(
-                              backgroundColor: const Color(0xFF222222),
-                              title: const Text(
-                                'Edit / Paste Lyrics',
-                                style: TextStyle(color: Colors.white),
-                              ),
-                              content: TextField(
-                                controller: ctrl,
-                                maxLines: 8,
-                                style: const TextStyle(color: Colors.white),
-                                decoration: const InputDecoration(
-                                  hintText: 'Paste plain or [mm:ss] LRC lyrics...',
-                                  hintStyle: TextStyle(color: Color(0xFF7A7A7A)),
-                                ),
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.of(dCtx).pop(),
-                                  child: const Text('Cancel'),
-                                ),
-                                ElevatedButton(
-                                  onPressed: () =>
-                                      Navigator.of(dCtx).pop(ctrl.text),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF1DB954),
-                                    foregroundColor: Colors.black,
-                                  ),
-                                  child: const Text('Save'),
-                                ),
-                              ],
-                            ),
-                          );
-                          ctrl.dispose();
-                          if (saved != null) {
-                            await widget.storage.saveCustomLyrics(item.path, saved);
-                            final refreshed = await LyricsService.instance
-                                .loadLyricsForTrack(item.path, widget.storage);
-                            setModalState(() => lines = refreshed);
-                          }
-                        },
+                        onPressed: () => importFromFile(ctx, setModalState),
+                        icon: const Icon(Icons.upload_file_rounded, size: 16),
+                        label: const Text('Import'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => openManualEditor(ctx, setModalState),
                         icon: const Icon(Icons.edit_rounded, size: 16),
                         label: const Text('Edit'),
                         style: TextButton.styleFrom(
@@ -374,16 +438,92 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 const Divider(color: Color(0xFF2C2C2C)),
                 Expanded(
                   child: lines.isEmpty
-                      ? const Center(
+                      ? Center(
                           child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Text(
-                              'No .lrc file found next to this song.\nTap Edit to paste or save lyrics.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Color(0xFF9E9E9E),
-                                fontSize: 14,
-                              ),
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.lyrics_rounded,
+                                  color: Color(0xFF6E6E75),
+                                  size: 44,
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'No lyrics yet for this track',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Import a .lrc or .txt file, paste copied lyrics, or type them manually.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Color(0xFF9E9E9E),
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                                FilledButton.icon(
+                                  onPressed: () =>
+                                      importFromFile(ctx, setModalState),
+                                  icon: const Icon(
+                                    Icons.upload_file_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Import .lrc / .txt File',
+                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF1DB954),
+                                    foregroundColor: Colors.black,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: () => pasteFromClipboard(
+                                        ctx,
+                                        setModalState,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.content_paste_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Paste'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Color(0xFF42424A),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    OutlinedButton.icon(
+                                      onPressed: () =>
+                                          openManualEditor(ctx, setModalState),
+                                      icon: const Icon(
+                                        Icons.edit_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Type'),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Color(0xFF42424A),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         )

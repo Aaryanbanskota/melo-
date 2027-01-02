@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 import '../models/media_item.dart';
 
@@ -16,7 +17,33 @@ class ArtworkService {
   final Map<String, Future<String?>> _inFlight = {};
   final Map<String, String?> _memoryCache = {};
   final Map<String, Color> _colorCache = {};
+  final Map<String, int> _fallbackSlotByPath = {};
+  int _nextFallbackSlot = 0;
   String? _cacheDirPath;
+
+  /// 19 bundled offline cover images used for the first 19 tracks without
+  /// embedded artwork, and as offline fallback.
+  static const List<String> offlineCoverAssets = <String>[
+    'assets/cover-image-offline/aguy-sleping-inplane-fild.jpg',
+    'assets/cover-image-offline/bart.jpeg',
+    'assets/cover-image-offline/cd-writen-thisremindmeof-you.jpg',
+    'assets/cover-image-offline/cj-lesening-song-inphone.jpg',
+    'assets/cover-image-offline/creative.jpeg',
+    'assets/cover-image-offline/getting-hit-by-lighting.jpg',
+    'assets/cover-image-offline/girl-danciing.jpg',
+    'assets/cover-image-offline/guy-playing-song-with-alean.jpg',
+    'assets/cover-image-offline/guy-setting-inchair-in-nuclarblast.jpg',
+    'assets/cover-image-offline/jesus-lesening-song.jpg',
+    'assets/cover-image-offline/monkey-posing.jpg',
+    'assets/cover-image-offline/pece.jpeg',
+    'assets/cover-image-offline/profilr.jpeg',
+    'assets/cover-image-offline/robot-acent.jpg',
+    'assets/cover-image-offline/song banner.jpeg',
+    'assets/cover-image-offline/spiderman-in-pole.jpg',
+    'assets/cover-image-offline/spongbob-blasting-song.jpg',
+    'assets/cover-image-offline/taking-song-as-drug.jpg',
+    'assets/cover-image-offline/thrasher.jpeg',
+  ];
 
   static const int _maxConcurrentExtractions = 2;
   int _activeExtractions = 0;
@@ -74,7 +101,13 @@ class ArtworkService {
         _colorCache[item.path] = fallback;
         return fallback;
       }
-      final bytes = await File(artPath).readAsBytes();
+      final Uint8List bytes;
+      if (artPath.startsWith('assets/')) {
+        final data = await rootBundle.load(artPath);
+        bytes = data.buffer.asUint8List();
+      } else {
+        bytes = await File(artPath).readAsBytes();
+      }
       final codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: 8,
@@ -168,7 +201,7 @@ class ArtworkService {
           await outFile.writeAsBytes(bytes, flush: true);
           return outPath;
         }
-        return null;
+        return await _resolveFallbackCover(item, cacheDir, hash);
       } finally {
         _releaseSlot();
       }
@@ -185,6 +218,70 @@ class ArtworkService {
       } finally {
         _releaseSlot();
       }
+    }
+    return await _resolveFallbackCover(item, cacheDir, hash);
+  }
+
+  /// Assigns one of the 19 bundled offline covers to the first 19 tracks
+  /// without embedded art. For track #20+, fetches a free public cover image
+  /// from Picsum Photos (no login/API key required) and caches it locally on
+  /// disk, falling back to the bundled covers if offline.
+  Future<String> _resolveFallbackCover(
+    MediaItem item,
+    String cacheDir,
+    String hash,
+  ) async {
+    if (_fallbackSlotByPath.length > 2000) {
+      _fallbackSlotByPath.clear();
+    }
+    final slot = _fallbackSlotByPath.putIfAbsent(
+      item.path,
+      () => _nextFallbackSlot++,
+    );
+
+    if (slot < offlineCoverAssets.length) {
+      return offlineCoverAssets[slot];
+    }
+
+    final onlineFile = File('$cacheDir/online_$hash.jpg');
+    if (onlineFile.existsSync() && onlineFile.lengthSync() > 0) {
+      return onlineFile.path;
+    }
+
+    final downloaded = await _fetchAndSavePublicCover(hash, onlineFile);
+    if (downloaded != null) {
+      return downloaded;
+    }
+
+    return offlineCoverAssets[slot % offlineCoverAssets.length];
+  }
+
+  Future<String?> _fetchAndSavePublicCover(String seed, File targetFile) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final uri = Uri.parse('https://picsum.photos/seed/$seed/480/480');
+      final request = await client.getUrl(uri).timeout(
+            const Duration(seconds: 4),
+          );
+      final response = await request.close().timeout(
+            const Duration(seconds: 5),
+          );
+      if (response.statusCode == HttpStatus.ok) {
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in response) {
+          builder.add(chunk);
+        }
+        final bytes = builder.takeBytes();
+        if (bytes.isNotEmpty) {
+          await targetFile.writeAsBytes(bytes, flush: true);
+          return targetFile.path;
+        }
+      }
+    } catch (_) {
+      // Offline or rate-limited; caller falls back to bundled offline covers.
+    } finally {
+      client.close(force: true);
     }
     return null;
   }
